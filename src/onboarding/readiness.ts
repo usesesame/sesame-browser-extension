@@ -20,6 +20,7 @@ export interface OnboardingView {
 export function desktopStateFromResponse(response: unknown): DesktopState {
   const value = isRecord(response) ? response : {}
   if (value.state === 'ready') return { status: 'ready' }
+  if (value.state === 'desktop-locked') return { status: 'blocked', code: 'vault-locked' }
   if (value.state === 'desktop-offline') return { status: 'blocked', code: 'desktop-unavailable' }
   const diagnostic = isRecord(value.diagnostic) ? value.diagnostic : {}
   const code = typeof diagnostic.code === 'string'

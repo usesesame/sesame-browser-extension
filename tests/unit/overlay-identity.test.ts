@@ -75,7 +75,7 @@ describe('the inline control on an identity form', () => {
     expect(buttonIn(roots, 'Fill with Sesame').hidden).toBe(true)
     expect(selectIn(roots).hidden).toBe(true)
     expect(buttonIn(roots, 'Copy password')).toBeUndefined()
-    expect(options.onConnectionCheck).not.toHaveBeenCalled()
+    expect(options.onConnectionCheck).toHaveBeenCalledTimes(1)
 
     await armRelease(roots, 'Fill identity')
     trustedClick(identity)

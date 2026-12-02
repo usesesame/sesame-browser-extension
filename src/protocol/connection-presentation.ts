@@ -14,6 +14,7 @@ export type ConnectionStateName =
   | 'forbidden-host'
   | 'host-stopped'
   | 'desktop-closed'
+  | 'desktop-locked'
   | 'incompatible'
   | 'timeout'
   | 'failed'
@@ -109,6 +110,14 @@ const PRESENTATIONS: Record<string, ConnectionPresentation> = {
     message: 'The browser helper is installed, but the desktop app is not running.',
     action: 'open-desktop',
     actionLabel: 'Open Sesame',
+    canRetry: true,
+  },
+  'vault-locked': {
+    state: 'desktop-locked',
+    title: 'Sesame is locked',
+    message: 'Unlock Sesame to fill or create logins. Choosing any action brings Sesame forward.',
+    action: 'open-desktop',
+    actionLabel: 'Unlock Sesame',
     canRetry: true,
   },
   'extension-response-timeout': {

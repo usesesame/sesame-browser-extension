@@ -76,7 +76,7 @@ export interface ExpectedPage {
 }
 
 export type CreatePasswordResult =
-  | { ok: true; tabId: number; origin: string; handle: string; fieldsFilled: number }
+  | { ok: true; tabId: number; origin: string; handle: string; fieldsFilled: number; usernameFilled: boolean; usernameAttached: boolean }
   | { ok: false; code: string }
 
 export interface CardPageCheckResult {
@@ -117,10 +117,10 @@ interface CardSurface {
 }
 
 export interface ConnectionState {
-  state: 'checking' | 'unavailable' | 'desktop-offline' | 'ready'
+  state: 'checking' | 'unavailable' | 'desktop-offline' | 'desktop-locked' | 'ready'
   title: string
   message: string
-  capabilities?: { desktopAvailable: boolean }
+  capabilities?: { desktopAvailable: boolean; locked?: boolean }
   diagnostic: ReturnType<typeof makeDiagnostic>
 }
 
@@ -182,7 +182,7 @@ export function createCoordinator(browser: Browser): Coordinator {
         return { state: 'unavailable', title, message, diagnostic }
       }
 
-      const { desktopAvailable } = result.capabilities
+      const { desktopAvailable, locked } = result.capabilities
       if (!desktopAvailable) {
         update({ type: 'connection-checked', ok: false, code: 'desktop-unavailable' })
         const [title, message] = userMessage('desktop-unavailable')
@@ -195,7 +195,19 @@ export function createCoordinator(browser: Browser): Coordinator {
         }
       }
 
-      update({ type: 'connection-checked', ok: true, desktopAvailable })
+      if (locked === true) {
+        update({ type: 'connection-checked', ok: true, desktopAvailable: true, locked: true })
+        const [title, message] = userMessage('vault-locked')
+        return {
+          state: 'desktop-locked',
+          title,
+          message,
+          capabilities: result.capabilities,
+          diagnostic,
+        }
+      }
+
+      update({ type: 'connection-checked', ok: true, desktopAvailable, locked })
       return {
         state: 'ready',
         title: 'Connected',
@@ -319,7 +331,15 @@ export function createCoordinator(browser: Browser): Coordinator {
         if (issued) await reportFill(browser, issued, result.ok)
         if (!result.ok) return { ok: false, code: result.code }
         if (!issued) return { ok: false, code: 'invalid-response' }
-        return { ok: true, tabId: issued.tabId, origin: issued.origin, handle: issued.handle, fieldsFilled: result.outcome.fieldsFilled }
+        return {
+          ok: true,
+          tabId: issued.tabId,
+          origin: issued.origin,
+          handle: issued.handle,
+          fieldsFilled: result.outcome.fieldsFilled,
+          usernameFilled: result.outcome.usernameFilled === true,
+          usernameAttached: issued.usernameAttached,
+        }
       })
     },
 
@@ -688,15 +708,15 @@ function passwordChangeSurface(style: PasswordStyle): {
 }
 
 type ReadyRegistration = { origin: string }
-type ApprovedCreate = { password: string }
+type ApprovedCreate = { password: string; username?: string }
 
 function registrationSurface(style: PasswordStyle): {
   fill: FillSurface<ReadyRegistration, PasswordStyle, ApprovedCreate, RegistrationOutcome>
-  issued: () => IssuedHandle | undefined
+  issued: () => (IssuedHandle & { usernameAttached: boolean }) | undefined
 } {
   let prepared = false
   let capturedTabId = 0
-  let issued: IssuedHandle | undefined
+  let issued: (IssuedHandle & { usernameAttached: boolean }) | undefined
   const fill: FillSurface<ReadyRegistration, PasswordStyle, ApprovedCreate, RegistrationOutcome> = {
     resolvePage: topLevelPage,
     async inspect({ browser, tabId, origin }) {
@@ -721,15 +741,34 @@ function registrationSurface(style: PasswordStyle): {
     async requestApproval(browser, origin, fitted, signal) {
       const created = await requestCreate(browser, origin, fitted, { signal })
       if (!created.ok) return created
-      issued = { tabId: capturedTabId, origin, handle: created.created.handle }
-      return { ok: true, approved: { password: created.created.password } }
+      const username = created.created.username
+      issued = {
+        tabId: capturedTabId,
+        origin,
+        handle: created.created.handle,
+        usernameAttached: typeof username === 'string' && username.length > 0,
+      }
+      return {
+        ok: true,
+        approved: username ? { password: created.created.password, username } : { password: created.created.password },
+      }
     },
     async fill(ctx, approved) {
       try {
-        const [injection] = await injectBridgeFill(ctx.browser, { tabId: ctx.tabId }, 'sesameFillGeneratedRegistration', ctx.origin, ctx.token, approved.password, 'fill')
+        const [injection] = await injectBridgeFill(
+          ctx.browser,
+          { tabId: ctx.tabId },
+          'sesameFillGeneratedRegistration',
+          ctx.origin,
+          ctx.token,
+          approved.password,
+          'fill',
+          approved.username ?? null,
+        )
         return normalizeRegistrationOutcome(injection?.result)
       } finally {
         approved.password = ''
+        approved.username = ''
       }
     },
     async cleanup(ctx) {

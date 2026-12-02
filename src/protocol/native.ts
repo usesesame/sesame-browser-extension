@@ -9,15 +9,18 @@ export const TOTP_PROTOCOL_VERSION = 4
 export const FILL_LOOKALIKE_PROTOCOL_VERSION = 5
 export const FILL_SITE_PROTOCOL_VERSION = 7
 export const PENDING_PASSWORD_PROTOCOL_VERSION = 8
+export const LOCKED_AND_SIGNUP_PROTOCOL_VERSION = 9
 export const HANDLE_PATTERN = /^[A-Za-z0-9_-]{43}$/
-export const NATIVE_FILL_TIMEOUT_MS = 35_000
-export const NATIVE_PENDING_PASSWORD_TIMEOUT_MS = 40_000
+export const NATIVE_FILL_TIMEOUT_MS = 115_000
+export const NATIVE_PENDING_PASSWORD_TIMEOUT_MS = 115_000
 export const NATIVE_PROBE_TIMEOUT_MS = 5_000
 export const MAX_CREDENTIAL_FIELD = 4096
 export const MAX_LOOKALIKE_HOST = 128
 export type FillFields = 'username' | 'password' | 'both'
 export type FillMatchKind = 'exact' | 'wwwAlias' | 'site'
 export type FillProtocolVersion = typeof FILL_LOOKALIKE_PROTOCOL_VERSION | typeof FILL_SITE_PROTOCOL_VERSION
+export type CapabilitiesProtocolVersion = typeof CAPABILITIES_PROTOCOL_VERSION | typeof LOCKED_AND_SIGNUP_PROTOCOL_VERSION
+export type CreateProtocolVersion = typeof PENDING_PASSWORD_PROTOCOL_VERSION | typeof LOCKED_AND_SIGNUP_PROTOCOL_VERSION
 export type PasswordStyle = { style: 'characters'; size: number } | { style: 'passphrase'; size: number }
 export type PendingAction = 'filled' | 'notFilled' | 'accepted'
 export type PendingState = 'unconfirmed' | 'confirmed' | 'returned' | 'unknown'
@@ -48,7 +51,7 @@ export type NativeRequest =
   | { version: 2; type: 'card'; requestId: string; origin: string; fields: string }
   | { version: number; type: 'save'; requestId: string; origin: string; kind: 'new' | 'update'; title?: string; username?: string; password: string }
   | { version: 8; type: 'change'; requestId: string; origin: string; style: PasswordStyle['style']; size: number }
-  | { version: 8; type: 'create'; requestId: string; origin: string; style: PasswordStyle['style']; size: number }
+  | { version: CreateProtocolVersion; type: 'create'; requestId: string; origin: string; style: PasswordStyle['style']; size: number }
   | { version: 8; type: 'pending'; requestId: string; origin: string; handle: string; action: PendingAction; username?: string }
 
 export type NativeResult =
@@ -75,10 +78,12 @@ export interface ChangedPasswords {
 export interface CreatedPassword {
   password: string
   handle: string
+  username?: string
 }
 
 export interface DesktopCapabilities {
   desktopAvailable: boolean
+  locked?: boolean
 }
 
 export interface Credential {
@@ -91,7 +96,8 @@ export type IdentityFields = Partial<Record<IdentityFieldKey, string>>
 const CAPABILITIES_KEYS = new Set([
   'version', 'type', 'requestId', 'installed', 'desktopAvailable', 'locked', 'fillAvailable',
 ])
-const DECODED_CAPABILITY_KEYS = new Set(['desktopAvailable'])
+const CAPABILITIES_V9_KEYS = new Set(['version', 'type', 'requestId', 'installed', 'desktopAvailable', 'locked'])
+const CREATED_V9_KEYS = new Set(['version', 'type', 'requestId', 'password', 'handle', 'username'])
 const ACTIVATION_KEYS = new Set(['version', 'type', 'requestId', 'opened'])
 const FILL_BOTH_KEYS = new Set(['version', 'type', 'requestId', 'username', 'password'])
 const FILL_USERNAME_KEYS = new Set(['version', 'type', 'requestId', 'username'])
@@ -141,8 +147,13 @@ export function isCredential(value: unknown): value is Credential {
 }
 
 export function isCapabilities(value: unknown): value is DesktopCapabilities {
-  if (!isRecord(value) || !hasExactKeys(value, DECODED_CAPABILITY_KEYS)) return false
-  return typeof value.desktopAvailable === 'boolean'
+  if (!isRecord(value)) return false
+  const keys = Object.keys(value)
+  if (!keys.every((key) => key === 'desktopAvailable' || key === 'locked')) return false
+  if (typeof value.desktopAvailable !== 'boolean') return false
+  if (value.locked !== undefined && typeof value.locked !== 'boolean') return false
+  if (!value.desktopAvailable && value.locked !== undefined) return false
+  return true
 }
 
 function legacyCapabilitiesAreWellFormed(value: Record<string, unknown>): boolean {
@@ -162,12 +173,12 @@ function supportsRequestVersion(type: unknown, version: unknown): boolean {
     case 'fill': return isFillProtocolVersion(version)
     case 'totp': return version === TOTP_PROTOCOL_VERSION
     case 'card': return version === CARD_PROTOCOL_VERSION
-    case 'capabilities': return version === CAPABILITIES_PROTOCOL_VERSION
+    case 'capabilities': return isCapabilitiesProtocolVersion(version)
     case 'activate':
     case 'identity':
     case 'save': return version === PROTOCOL_VERSION
+    case 'create': return isCreateProtocolVersion(version)
     case 'change':
-    case 'create':
     case 'pending': return version === PENDING_PASSWORD_PROTOCOL_VERSION
     default: return false
   }
@@ -252,14 +263,21 @@ export function safeNativeResponse(raw: unknown, request: NativeRequest): Native
     if (typeof raw.message !== 'string' || !ERROR_MESSAGES.has(raw.message)) {
       return { ok: false, code: 'invalid-response' }
     }
-    if (raw.message === UNSUPPORTED_VERSION_MESSAGE && request.version === PENDING_PASSWORD_PROTOCOL_VERSION) {
-      return { ok: false, code: 'pending-version-unsupported' }
+    if (raw.message === UNSUPPORTED_VERSION_MESSAGE) {
+      if (request.type === 'capabilities' && request.version === LOCKED_AND_SIGNUP_PROTOCOL_VERSION) {
+        return { ok: false, code: 'capabilities-version-unsupported' }
+      }
+      if (request.type === 'create' && request.version === LOCKED_AND_SIGNUP_PROTOCOL_VERSION) {
+        return { ok: false, code: 'create-version-unsupported' }
+      }
+      if (request.version === PENDING_PASSWORD_PROTOCOL_VERSION) {
+        return { ok: false, code: 'pending-version-unsupported' }
+      }
+      if (request.type === 'fill' && request.version === FILL_SITE_PROTOCOL_VERSION) {
+        return { ok: false, code: 'fill-version-unsupported' }
+      }
     }
-    return request.type === 'fill'
-      && request.version === FILL_SITE_PROTOCOL_VERSION
-      && raw.message === UNSUPPORTED_VERSION_MESSAGE
-      ? { ok: false, code: 'fill-version-unsupported' }
-      : { ok: false, code: 'host-rejected-request' }
+    return { ok: false, code: 'host-rejected-request' }
   }
 
   if (request.type === 'change') {
@@ -276,8 +294,17 @@ export function safeNativeResponse(raw: unknown, request: NativeRequest): Native
 
   if (request.type === 'create') {
     if (raw.type === 'create-unavailable') return decodeUnavailable(raw)
-    if (raw.type !== 'created' || !hasExactKeys(raw, CREATED_KEYS)) return { ok: false, code: 'unsafe-response' }
+    if (raw.type !== 'created') return { ok: false, code: 'unsafe-response' }
+    const allowsUsername = request.version === LOCKED_AND_SIGNUP_PROTOCOL_VERSION
+    const allowedKeys = allowsUsername && 'username' in raw ? CREATED_V9_KEYS : CREATED_KEYS
+    if (!hasExactKeys(raw, allowedKeys)) return { ok: false, code: 'unsafe-response' }
     if (!isSecret(raw.password) || !isHandle(raw.handle)) return { ok: false, code: 'unsafe-response' }
+    if ('username' in raw) {
+      if (!allowsUsername || typeof raw.username !== 'string' || raw.username.length === 0 || !isSendableUsername(raw.username)) {
+        return { ok: false, code: 'unsafe-response' }
+      }
+      return { ok: true, created: { password: raw.password, handle: raw.handle, username: raw.username } }
+    }
     return { ok: true, created: { password: raw.password, handle: raw.handle } }
   }
 
@@ -290,6 +317,22 @@ export function safeNativeResponse(raw: unknown, request: NativeRequest): Native
 
   if (request.type === 'capabilities') {
     if (raw.type !== 'capabilities') return { ok: false, code: 'invalid-response' }
+    if (request.version === LOCKED_AND_SIGNUP_PROTOCOL_VERSION) {
+      if (!hasOnlyKeys(raw, CAPABILITIES_V9_KEYS)) return { ok: false, code: 'unsafe-response' }
+      if (raw.installed !== true || typeof raw.desktopAvailable !== 'boolean') {
+        return { ok: false, code: 'invalid-response' }
+      }
+      if (!raw.desktopAvailable) {
+        if ('locked' in raw) return { ok: false, code: 'unsafe-response' }
+        return { ok: true, protocolVersion: request.version, capabilities: { desktopAvailable: false } }
+      }
+      if (typeof raw.locked !== 'boolean') return { ok: false, code: 'invalid-response' }
+      return {
+        ok: true,
+        protocolVersion: request.version,
+        capabilities: { desktopAvailable: true, locked: raw.locked },
+      }
+    }
     const allowedKeys = request.version === CAPABILITIES_PROTOCOL_VERSION
       ? new Set(['version', 'type', 'requestId', 'installed', 'desktopAvailable'])
       : CAPABILITIES_KEYS
@@ -430,7 +473,7 @@ function decodeLookalikeUnavailable(raw: Record<string, unknown>): NativeResult 
   return { ok: false, code: 'lookalike-domain', lookalike: raw.lookalike }
 }
 
-export function makeRequest(type: 'capabilities'): Extract<NativeRequest, { type: 'capabilities' }>
+export function makeRequest(type: 'capabilities', version?: CapabilitiesProtocolVersion): Extract<NativeRequest, { type: 'capabilities' }>
 export function makeRequest(type: 'activate'): Extract<NativeRequest, { type: 'activate' }>
 export function makeRequest(
   type: 'fill',
@@ -440,20 +483,27 @@ export function makeRequest(
 ): Extract<NativeRequest, { type: 'fill' }>
 export function makeRequest(
   type: 'capabilities' | 'activate' | 'fill',
-  origin?: string,
+  originOrVersion?: string | CapabilitiesProtocolVersion,
   fields: FillFields = 'both',
   version: FillProtocolVersion = FILL_SITE_PROTOCOL_VERSION
 ): NativeRequest {
   const requestId = crypto.randomUUID()
   if (type === 'fill') {
-    const normalizedOrigin = normalizeFillOrigin(origin)
+    const normalizedOrigin = normalizeFillOrigin(originOrVersion)
     if (!normalizedOrigin) throw new TypeError('fill request requires a normalized web origin')
     if (!isFillProtocolVersion(version)) throw new TypeError('fill request requires a supported protocol version')
     return fields === 'both'
       ? { version, type, requestId, origin: normalizedOrigin }
       : { version, type, requestId, origin: normalizedOrigin, fields }
   }
-  return { version: type === 'capabilities' ? CAPABILITIES_PROTOCOL_VERSION : PROTOCOL_VERSION, type, requestId }
+  if (type === 'capabilities') {
+    const capabilitiesVersion = originOrVersion ?? LOCKED_AND_SIGNUP_PROTOCOL_VERSION
+    if (!isCapabilitiesProtocolVersion(capabilitiesVersion)) {
+      throw new TypeError('capabilities request requires a supported protocol version')
+    }
+    return { version: capabilitiesVersion, type, requestId }
+  }
+  return { version: PROTOCOL_VERSION, type, requestId }
 }
 
 export function makeIdentityRequest(
@@ -520,19 +570,23 @@ export function makeSaveRequest(
   return request
 }
 
-function generateRequest(type: 'change' | 'create', origin: string, style: PasswordStyle): Extract<NativeRequest, { type: 'change' | 'create' }> {
-  const normalizedOrigin = normalizeFillOrigin(origin)
-  if (!normalizedOrigin) throw new TypeError(`${type} request requires a normalized web origin`)
-  if (!isPasswordStyle(style.style, style.size)) throw new TypeError(`${type} request requires a supported password style`)
-  return { version: PENDING_PASSWORD_PROTOCOL_VERSION, type, requestId: crypto.randomUUID(), origin: normalizedOrigin, style: style.style, size: style.size }
-}
-
 export function makeChangeRequest(origin: string, style: PasswordStyle = DEFAULT_PASSWORD_STYLE): Extract<NativeRequest, { type: 'change' }> {
-  return generateRequest('change', origin, style) as Extract<NativeRequest, { type: 'change' }>
+  const normalizedOrigin = normalizeFillOrigin(origin)
+  if (!normalizedOrigin) throw new TypeError('change request requires a normalized web origin')
+  if (!isPasswordStyle(style.style, style.size)) throw new TypeError('change request requires a supported password style')
+  return { version: PENDING_PASSWORD_PROTOCOL_VERSION, type: 'change', requestId: crypto.randomUUID(), origin: normalizedOrigin, style: style.style, size: style.size }
 }
 
-export function makeCreateRequest(origin: string, style: PasswordStyle = DEFAULT_PASSWORD_STYLE): Extract<NativeRequest, { type: 'create' }> {
-  return generateRequest('create', origin, style) as Extract<NativeRequest, { type: 'create' }>
+export function makeCreateRequest(
+  origin: string,
+  style: PasswordStyle = DEFAULT_PASSWORD_STYLE,
+  version: CreateProtocolVersion = LOCKED_AND_SIGNUP_PROTOCOL_VERSION,
+): Extract<NativeRequest, { type: 'create' }> {
+  const normalizedOrigin = normalizeFillOrigin(origin)
+  if (!normalizedOrigin) throw new TypeError('create request requires a normalized web origin')
+  if (!isPasswordStyle(style.style, style.size)) throw new TypeError('create request requires a supported password style')
+  if (!isCreateProtocolVersion(version)) throw new TypeError('create request requires a supported protocol version')
+  return { version, type: 'create', requestId: crypto.randomUUID(), origin: normalizedOrigin, style: style.style, size: style.size }
 }
 
 export function makePendingRequest(
@@ -613,6 +667,14 @@ function isRequestId(value: unknown): value is string {
 
 function isFillProtocolVersion(value: unknown): value is FillProtocolVersion {
   return value === FILL_LOOKALIKE_PROTOCOL_VERSION || value === FILL_SITE_PROTOCOL_VERSION
+}
+
+function isCapabilitiesProtocolVersion(value: unknown): value is CapabilitiesProtocolVersion {
+  return value === CAPABILITIES_PROTOCOL_VERSION || value === LOCKED_AND_SIGNUP_PROTOCOL_VERSION
+}
+
+function isCreateProtocolVersion(value: unknown): value is CreateProtocolVersion {
+  return value === PENDING_PASSWORD_PROTOCOL_VERSION || value === LOCKED_AND_SIGNUP_PROTOCOL_VERSION
 }
 
 function isFillMatchKind(value: unknown, version: number): value is FillMatchKind {

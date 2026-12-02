@@ -32,9 +32,10 @@ export function createMissedResultNotice(action: ToolbarAction, defaultTitle: st
   return {
     async hold(tabId, result) {
       if (!Number.isInteger(tabId) || result.state !== 'unavailable') return false
-      results.set(tabId, result.lookalike === undefined
-        ? { state: 'unavailable', code: result.code }
-        : { state: 'unavailable', code: result.code, lookalike: result.lookalike })
+      const stored: MissedFillResult = { state: 'unavailable', code: result.code }
+      if (result.lookalike !== undefined) stored.lookalike = result.lookalike
+      if (result.surface !== undefined) stored.surface = result.surface
+      results.set(tabId, stored)
       return setNotice(tabId, MISSED_RESULT_BADGE, MISSED_RESULT_TITLE)
     },
     async take(tabId) {

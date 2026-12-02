@@ -59,13 +59,22 @@ function fakeBrowser(scripts: PortScript[]): { browser: Browser; requests: Recor
 }
 
 function capabilitiesReply(request: Record<string, unknown>): unknown {
-  return {
-    version: request.version,
-    type: 'capabilities',
-    requestId: request.requestId,
-    installed: true,
-    desktopAvailable: true,
-  }
+  return request.version === 9
+    ? {
+        version: 9,
+        type: 'capabilities',
+        requestId: request.requestId,
+        installed: true,
+        desktopAvailable: true,
+        locked: false,
+      }
+    : {
+        version: request.version,
+        type: 'capabilities',
+        requestId: request.requestId,
+        installed: true,
+        desktopAvailable: true,
+      }
 }
 
 describe('native connection probe', () => {
@@ -263,24 +272,20 @@ describe('waiting for a new password from the desktop', () => {
   const style = { style: 'characters', size: 20 } as const
   const handle = 'fictional-handle-for-examples-only-AAAAAAAA'
 
-  it('outlasts the desktop approval window of 30 seconds for fill, change and create', async () => {
+  it('outlasts the desktop unlock and approval window for fill, change and create', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
-      expect(NATIVE_FILL_TIMEOUT_MS).toBe(35_000)
-      expect(NATIVE_PENDING_PASSWORD_TIMEOUT_MS).toBe(40_000)
+      expect(NATIVE_FILL_TIMEOUT_MS).toBe(115_000)
+      expect(NATIVE_PENDING_PASSWORD_TIMEOUT_MS).toBe(115_000)
       const settled: string[] = []
       const { browser } = fakeBrowser([{}, {}, {}])
       void requestChange(browser, 'https://example.test', style).then(() => settled.push('change'))
       void requestCreate(browser, 'https://example.test', style).then(() => settled.push('create'))
       void requestFill(browser, 'https://example.test').then(() => settled.push('fill'))
 
-      await vi.advanceTimersByTimeAsync(30_000)
+      await vi.advanceTimersByTimeAsync(100_000)
       expect(settled).toEqual([])
-      await vi.advanceTimersByTimeAsync(5_000)
-      expect(settled).toEqual(['fill'])
-      await vi.advanceTimersByTimeAsync(4_999)
-      expect(settled).toEqual(['fill'])
-      await vi.advanceTimersByTimeAsync(1)
+      await vi.advanceTimersByTimeAsync(15_000)
       expect(settled.sort()).toEqual(['change', 'create', 'fill'])
     } finally {
       vi.useRealTimers()

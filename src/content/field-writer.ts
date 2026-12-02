@@ -91,6 +91,7 @@ export function fillLoginSurface(
   const passwordField = selected.field
   let surface: HTMLElement | null = passwordField.form
   let associatedInputs: HTMLInputElement[] | undefined
+  let pairedByProximity = false
 
   if (passwordField.form) {
     associatedInputs = inputs.filter((field) => field.form === passwordField.form)
@@ -116,6 +117,7 @@ export function fillLoginSurface(
         .at(-1)?.field
       associatedInputs = nearestBefore ? [nearestBefore, passwordField] : [passwordField]
       surface = passwordField.parentElement
+      pairedByProximity = true
     }
   }
 
@@ -142,7 +144,9 @@ export function fillLoginSurface(
     ...relatedControls.map((control) => descriptor(control, true)),
   ].join(' ')
   if (isUnsafeSurface(surfaceHint)) return failure('signup-or-password-change')
-  if (!selected.explicit && !/log[\s_-]?in|sign[\s_-]?in|authenticate|authentication|session/.test(surfaceHint)) {
+  if (!selected.explicit
+    && !/log[\s_-]?in|sign[\s_-]?in|authenticate|authentication|session/.test(surfaceHint)
+    && (pairedByProximity || !isPlainSignInForm(associatedInputs, usernameField, passwordField))) {
     return failure('signup-or-password-change')
   }
 
@@ -245,6 +249,20 @@ function isNewPasswordField(field: HTMLInputElement): boolean {
   if (tokens(field.autocomplete).includes('new-password')) return true
   const hint = `${field.name} ${field.id} ${field.form?.name ?? ''} ${field.form?.id ?? ''}`.toLowerCase()
   return /new[-_ ]?pass|confirm|register|sign[-_ ]?up|create[-_ ]?pass/.test(hint)
+}
+
+const NON_TEXT_INPUT_TYPES = new Set(['checkbox', 'radio', 'submit', 'button', 'reset', 'image', 'file', 'hidden'])
+
+function isPlainSignInForm(
+  associatedInputs: HTMLInputElement[],
+  usernameField: HTMLInputElement | undefined,
+  passwordField: HTMLInputElement,
+): boolean {
+  if (!usernameField) return false
+  const typed = associatedInputs.filter((field) => !NON_TEXT_INPUT_TYPES.has(field.type.toLowerCase()))
+  return typed.length === 2
+    && typed[0] === usernameField
+    && typed[1] === passwordField
 }
 
 function usernameScore(input: HTMLInputElement, passwordField: HTMLInputElement): number {

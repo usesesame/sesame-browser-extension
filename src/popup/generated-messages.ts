@@ -46,7 +46,11 @@ function state(value: unknown): string {
 
 export function generatedMessage(result: unknown): string {
   if (state(result) === 'changed') return GENERATED_MESSAGES.waiting.change
-  if (state(result) === 'created') return GENERATED_MESSAGES.waiting.new
+  if (state(result) === 'created') {
+    return (result as { usernameFilled?: unknown }).usernameFilled === true
+      ? 'Sesame filled your email and password and saved the new login. Submit the form, then tell Sesame if the site accepted it.'
+      : GENERATED_MESSAGES.waiting.new
+  }
   return FAILURES[code(result)] ?? 'Sesame could not finish this. Check Sesame.'
 }
 

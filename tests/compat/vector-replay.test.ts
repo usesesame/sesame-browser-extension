@@ -7,6 +7,7 @@ import {
   FILL_LOOKALIKE_PROTOCOL_VERSION,
   FILL_MATCH_PROTOCOL_VERSION,
   FILL_SITE_PROTOCOL_VERSION,
+  LOCKED_AND_SIGNUP_PROTOCOL_VERSION,
   PENDING_PASSWORD_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   TOTP_PROTOCOL_VERSION,
@@ -57,6 +58,7 @@ const CONTRACTS = [
   { directory: 'v6', protocolVersion: CAPABILITIES_PROTOCOL_VERSION },
   { directory: 'v7', protocolVersion: FILL_SITE_PROTOCOL_VERSION },
   { directory: 'v8', protocolVersion: PENDING_PASSWORD_PROTOCOL_VERSION },
+  { directory: 'v9', protocolVersion: LOCKED_AND_SIGNUP_PROTOCOL_VERSION },
 ]
 
 describe.each(CONTRACTS)('browser protocol vectors ($directory)', ({ directory, protocolVersion }) => {
@@ -77,8 +79,12 @@ describe.each(CONTRACTS)('browser protocol vectors ($directory)', ({ directory, 
   describe.each(vectors.requestCases)('request: $name', (testCase) => {
     it(`is ${testCase.valid ? 'accepted' : 'rejected'} by isNativeRequest`, () => {
       const message = testCase.message as { type?: string; version?: number }
-      const retired = message.type === 'capabilities' && message.version !== CAPABILITIES_PROTOCOL_VERSION
-        || message.type === 'fill' && message.version !== FILL_LOOKALIKE_PROTOCOL_VERSION && message.version !== FILL_SITE_PROTOCOL_VERSION
+      const retired = (message.type === 'capabilities'
+        && message.version !== CAPABILITIES_PROTOCOL_VERSION
+        && message.version !== LOCKED_AND_SIGNUP_PROTOCOL_VERSION)
+        || (message.type === 'fill'
+          && message.version !== FILL_LOOKALIKE_PROTOCOL_VERSION
+          && message.version !== FILL_SITE_PROTOCOL_VERSION)
       expect(isNativeRequest(testCase.message)).toBe(testCase.valid && !retired)
     })
   })

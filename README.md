@@ -62,9 +62,11 @@ pinned copy of each version under `contracts/browser/`. Version 1 covers
 identities, saving and the basic requests, version 2 covers cards, version 3
 and version 5 cover logins, version 4 covers one-time codes, version 6 adds the
 capability check, version 7 lets a login match anywhere on the same site
-when its rule allows that, and version 8 lets the desktop create and keep new
-passwords for sign-up and password changes. Changing the wire format starts with a new contract in
-the desktop repository.
+when its rule allows that, version 8 lets the desktop create and keep new
+passwords for sign-up and password changes, and version 9 reports whether a
+running desktop is locked and lets a sign-up approval fill an email or username
+alongside the generated password. Changing the wire format starts with a new
+contract in the desktop repository.
 
 The native host that the browser starts ships with the desktop app, which
 registers it for each supported browser on every start.

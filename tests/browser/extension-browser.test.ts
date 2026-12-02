@@ -649,6 +649,7 @@ async function mockNativeHostInWorker(fillMatchKind: 'exact' | 'wwwAlias' | 'sit
                 type: 'capabilities',
                 installed: true,
                 desktopAvailable: true,
+                ...(request.version === 9 ? { locked: false } : {}),
               }))
             } else if (request?.type === 'fill') {
               target.__sesameFillRequests = (target.__sesameFillRequests ?? 0) + 1

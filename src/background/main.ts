@@ -11,7 +11,13 @@ import { createPopupResultRelay } from './popup-result'
 import { openDesktop } from './native-connection'
 import { createSaveSessionController, safeSignupCapturePayload } from './signup-capture'
 import { createPendingStore } from './pending-passwords'
-import { captureSignupUsernameInPage, createGeneratedPasswords, createPasswordSenderPage, safePasswordStyle } from './generated-passwords'
+import {
+  armSignupUsernameCaptureInPage,
+  captureSignupUsernameInPage,
+  createGeneratedPasswords,
+  createPasswordSenderPage,
+  safePasswordStyle,
+} from './generated-passwords'
 import type { FillContext } from './fill-state'
 import { createMissedResultNotice } from './missed-result'
 
@@ -28,6 +34,10 @@ const generatedPasswords = createGeneratedPasswords({
     await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] })
     const [injection] = await chrome.scripting.executeScript({ target: { tabId }, func: captureSignupUsernameInPage, args: [origin] })
     return typeof injection?.result === 'string' ? injection.result : ''
+  },
+  armSignupUsernameCapture: async (tabId, origin) => {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] })
+    await chrome.scripting.executeScript({ target: { tabId }, func: armSignupUsernameCaptureInPage, args: [origin] })
   },
 })
 const CONNECTION_CACHE_MS = 4_000
@@ -121,6 +131,9 @@ void ensureFillContextMenu(chrome.contextMenus)
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   saveSession.handleTabUpdated(tabId, changeInfo)
+  if (typeof changeInfo.url === 'string') {
+    generatedPasswords.forgetSubmittedUsername(tabId, fillPageOrigin(changeInfo.url) ?? undefined)
+  }
   if (typeof changeInfo.url === 'string' || changeInfo.status === 'loading') {
     lastFill.clear(tabId)
     missedResults.forget(tabId)
@@ -129,6 +142,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
 })
 chrome.tabs.onRemoved.addListener((tabId) => {
   saveSession.handleTabRemoved(tabId)
+  generatedPasswords.forgetSubmittedUsername(tabId)
   void pendingStore.forget(tabId)
   lastFill.clear(tabId)
   coordinator.cancelActive(tabId)
@@ -164,10 +178,12 @@ chrome.runtime.onConnect.addListener((port) => {
       started = true
       const deliver = popupResultRelay(port)
       coordinator.fillActivePage().then((result) => {
+        cachedConnection = undefined
         recordLastFillResult(result)
         const publicResult = publicFillResult(result)
         void deliver(publicResult, publicResult)
       }).catch(() => {
+        cachedConnection = undefined
         const failed: PublicFillResult = { state: 'unavailable', code: 'fill-failed' }
         void deliver(failed, failed)
       })
@@ -190,15 +206,22 @@ chrome.runtime.onConnect.addListener((port) => {
           ? { state: 'changed', currentFilled: result.currentFilled, newFilled: result.newFilled }
           : { state: 'unavailable', code: result.code, lookalike: result.lookalike })
         : generatedPasswords.create(style).then((result) => result.ok
-          ? { state: 'created', fieldsFilled: result.fieldsFilled }
+          ? { state: 'created', fieldsFilled: result.fieldsFilled, usernameFilled: result.usernameFilled }
           : { state: 'unavailable', code: result.code })
       run.then((outcome) => {
+        cachedConnection = undefined
+        const surface = port.name === 'sesame:change-password' ? 'change' : 'create'
+        const lookalike = 'lookalike' in outcome && typeof outcome.lookalike === 'string'
+          ? outcome.lookalike
+          : undefined
         const page: PublicFillResult | undefined = outcome.state === 'unavailable'
-          ? { state: 'unavailable', code: outcome.code as string }
+          ? { state: 'unavailable', code: outcome.code as string, surface, ...(lookalike ? { lookalike } : {}) }
           : undefined
         void deliver(outcome, page)
       }).catch(() => {
-        const failed: PublicFillResult = { state: 'unavailable', code: 'fill-failed' }
+        cachedConnection = undefined
+        const surface = port.name === 'sesame:change-password' ? 'change' : 'create'
+        const failed: PublicFillResult = { state: 'unavailable', code: 'fill-failed', surface }
         void deliver(failed, failed)
       })
     })
@@ -210,8 +233,10 @@ chrome.runtime.onConnect.addListener((port) => {
       if (started || message?.type !== 'start') return
       started = true
       coordinator.fillIdentityActivePage().then((result) => {
+        cachedConnection = undefined
         try { port.postMessage(result) } catch { /* noop */ }
       }).catch(() => {
+        cachedConnection = undefined
         try { port.postMessage({ ok: false, code: 'fill-failed' }) } catch { /* noop */ }
       })
     })
@@ -222,8 +247,52 @@ chrome.runtime.onConnect.addListener((port) => {
     port.onMessage.addListener((message) => {
       if (started || message?.type !== 'start') return
       started = true
-      fillCardWhenEnabled().then((result) => { try { port.postMessage(result) } catch { /* noop */ } }).catch(() => {
-        try { port.postMessage({ ok: false, code: 'fill-failed' }) } catch { /* noop */ }
+      fillCardWhenEnabled().then((result) => {
+        cachedConnection = undefined
+        try { port.postMessage(result) } catch { return }
+      }).catch(() => {
+        cachedConnection = undefined
+        try { port.postMessage({ ok: false, code: 'fill-failed' }) } catch { return }
+      })
+    })
+    return
+  }
+  if (port.name === 'sesame:totp-fill') {
+    let started = false
+    port.onMessage.addListener((message) => {
+      if (started || message?.type !== 'start') return
+      started = true
+      const deliver = popupResultRelay(port)
+      coordinator.fillOneTimeCodeActivePage().then((result) => {
+        cachedConnection = undefined
+        const page: PublicFillResult | undefined = result.ok
+          ? undefined
+          : { state: 'unavailable', code: result.code, surface: 'totp' }
+        void deliver(result, page)
+      }).catch(() => {
+        cachedConnection = undefined
+        const failed = { ok: false, code: 'fill-failed' }
+        void deliver(failed, { state: 'unavailable', code: 'fill-failed', surface: 'totp' })
+      })
+    })
+    return
+  }
+  if (port.name === 'sesame:pending-accept') {
+    let started = false
+    port.onMessage.addListener((message) => {
+      if (started || message?.type !== 'start') return
+      started = true
+      const tabId = message?.tabId
+      if (typeof tabId !== 'number' || !Number.isInteger(tabId)) {
+        try { port.postMessage({ code: 'pending-not-found' }) } catch { return }
+        return
+      }
+      generatedPasswords.accept(tabId).then((result) => {
+        cachedConnection = undefined
+        try { port.postMessage(result) } catch { return }
+      }).catch(() => {
+        cachedConnection = undefined
+        try { port.postMessage({ code: 'pending-failed' }) } catch { return }
       })
     })
     return
@@ -266,33 +335,55 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message?.type === 'sesame:autofill') {
     coordinator.fillActivePage().then((result) => {
+      cachedConnection = undefined
       recordLastFillResult(result)
       sendResponse(publicFillResult(result))
-    }).catch(() => sendResponse({
-      state: 'unavailable',
-      code: 'fill-failed',
-    }))
+    }).catch(() => {
+      cachedConnection = undefined
+      sendResponse({
+        state: 'unavailable',
+        code: 'fill-failed',
+      })
+    })
     return true
   }
   if (message?.type === 'sesame:autofill-identity') {
-    coordinator.fillIdentityActivePage().then(sendResponse).catch(() => sendResponse({
-      ok: false,
-      code: 'fill-failed',
-    }))
+    coordinator.fillIdentityActivePage().then((result) => {
+      cachedConnection = undefined
+      sendResponse(result)
+    }).catch(() => {
+      cachedConnection = undefined
+      sendResponse({
+        ok: false,
+        code: 'fill-failed',
+      })
+    })
     return true
   }
   if (message?.type === 'sesame:autofill-card') {
-    fillCardWhenEnabled().then(sendResponse).catch(() => sendResponse({
-      ok: false,
-      code: 'fill-failed',
-    }))
+    fillCardWhenEnabled().then((result) => {
+      cachedConnection = undefined
+      sendResponse(result)
+    }).catch(() => {
+      cachedConnection = undefined
+      sendResponse({
+        ok: false,
+        code: 'fill-failed',
+      })
+    })
     return true
   }
   if (message?.type === 'sesame:autofill-one-time-code') {
-    coordinator.fillOneTimeCodeActivePage().then(sendResponse).catch(() => sendResponse({
-      ok: false,
-      code: 'fill-failed',
-    }))
+    coordinator.fillOneTimeCodeActivePage().then((result) => {
+      cachedConnection = undefined
+      sendResponse(result)
+    }).catch(() => {
+      cachedConnection = undefined
+      sendResponse({
+        ok: false,
+        code: 'fill-failed',
+      })
+    })
     return true
   }
   if (message?.type === 'sesame:create-password') {
@@ -303,8 +394,28 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return false
     }
     generatedPasswords.create(style, page)
-      .then((result) => sendResponse(result.ok ? { ok: true } : { ok: false, code: result.code }))
-      .catch(() => sendResponse({ ok: false, code: 'fill-failed' }))
+      .then((result) => {
+        cachedConnection = undefined
+        sendResponse(result.ok
+          ? { ok: true, usernameFilled: result.usernameFilled }
+          : { ok: false, code: result.code })
+      })
+      .catch(() => {
+        cachedConnection = undefined
+        sendResponse({ ok: false, code: 'fill-failed' })
+      })
+    return true
+  }
+  if (message?.type === 'sesame:signup-submitted') {
+    const tabId = sender.tab?.id
+    const origin = fillPageOrigin(sender.url)
+    if (!Number.isInteger(tabId) || !origin) {
+      sendResponse({ recorded: false })
+      return false
+    }
+    generatedPasswords.recordSubmittedUsername(tabId!, origin, message?.username)
+      .then((recorded) => sendResponse({ recorded }))
+      .catch(() => sendResponse({ recorded: false }))
     return true
   }
   if (message?.type === 'sesame:pending-state' || message?.type === 'sesame:pending-accept') {

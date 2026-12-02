@@ -158,7 +158,15 @@ describe('sign-up coordinator', () => {
 
     const result = await coordinator.createPasswordActivePage({ style: 'passphrase', size: 6 })
 
-    expect(result).toEqual({ ok: true, tabId: 5, origin: pageOrigin, handle, fieldsFilled: 2 })
+    expect(result).toEqual({
+      ok: true,
+      tabId: 5,
+      origin: pageOrigin,
+      handle,
+      fieldsFilled: 2,
+      usernameFilled: false,
+      usernameAttached: false,
+    })
     expect(native.requestCreate).toHaveBeenCalledWith(browser, pageOrigin, { style: 'passphrase', size: 6 }, expect.any(Object))
     expect(recorded.fillCredential).toEqual({ password: 'fictional-new-pass-1' })
     expect(native.requestPending).toHaveBeenCalledWith(browser, pageOrigin, handle, 'filled')
