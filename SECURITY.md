@@ -74,7 +74,7 @@ In scope:
 - Native-messaging protocol handling: accepting an unsafe response shape,
   accepting a mismatched `requestId`, or accepting a protocol version outside
   the operation-specific contracts in `contracts/browser/v1/contract.json`
-  through `contracts/browser/v8/contract.json`.
+  through `contracts/browser/v9/contract.json`.
 - A pending-change handle that releases a secret, changes which password a
   login holds, or works for another origin or tab.
 - Permission escalation: obtaining host permissions the user did not grant, or

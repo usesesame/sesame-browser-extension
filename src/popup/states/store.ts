@@ -5,6 +5,7 @@ export type PopupPhase =
   | { name: 'checking' }
   | { name: 'unavailable'; code: string; title: string; message: string }
   | { name: 'desktop-offline'; title: string; message: string }
+  | { name: 'desktop-locked'; title: string; message: string }
   | { name: 'ready'; pageFillable: boolean }
 
 export interface PopupState {
@@ -40,6 +41,10 @@ export function setUnavailable(code: string, title: string, message: string, dia
 
 export function setDesktopOffline(title: string, message: string) {
   popupState.update((s) => ({ ...s, phase: { name: 'desktop-offline', title, message } }))
+}
+
+export function setDesktopLocked(title: string, message: string) {
+  popupState.update((s) => ({ ...s, phase: { name: 'desktop-locked', title, message } }))
 }
 
 export function setReady(pageFillable: boolean) {

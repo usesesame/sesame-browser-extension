@@ -1,9 +1,11 @@
 import type { FillContext } from './fill-state'
 import type { FillMatchKind } from '../protocol/native'
 
+export type ResultSurface = 'login' | 'totp' | 'change' | 'create'
+
 export type PublicFillResult =
   | { state: 'filled'; usernameFilled: boolean; passwordFilled: boolean; matchKind: FillMatchKind }
-  | { state: 'unavailable'; code: string; lookalike?: string }
+  | { state: 'unavailable'; code: string; lookalike?: string; surface?: ResultSurface }
 
 export function publicFillResult(context: FillContext): PublicFillResult {
   const phase = context.phase

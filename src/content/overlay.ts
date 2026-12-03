@@ -32,7 +32,9 @@ import {
   RELEASE_UNSUPPORTED_MESSAGE,
   createReleaseGate,
 } from './release-gate'
-import { DEFAULT_PASSWORD_STYLE, type CardFieldKey, type IdentityFieldKey, type PasswordStyle } from '../protocol/native'
+import { type CardFieldKey, type IdentityFieldKey, type PasswordStyle } from '../protocol/native'
+import { REGISTRATION_CHOICES, registrationChoiceStyle } from '../shared/password-choices'
+export { REGISTRATION_CHOICES, registrationChoiceStyle }
 
 // Static stylesheet set via textContent, never parsed as markup.
 const OVERLAY_CSS = `
@@ -83,23 +85,6 @@ export interface OverlayOptions {
 
 const CAPABILITY_TTL_MS = 15_000
 const MAX_OBSERVED_SHADOW_ROOTS = 64
-
-export const REGISTRATION_CHOICES = [
-  ['characters:20', '20 characters'],
-  ['characters:16', '16 characters'],
-  ['characters:24', '24 characters'],
-  ['characters:32', '32 characters'],
-  ['passphrase:5', '5-word passphrase'],
-  ['passphrase:6', '6-word passphrase'],
-  ['passphrase:7', '7-word passphrase'],
-] as const
-
-export function registrationChoiceStyle(value: string): PasswordStyle {
-  const passphrase = /^passphrase:(\d+)$/.exec(value)
-  if (passphrase) return { style: 'passphrase', size: Number(passphrase[1]) }
-  const characters = /^characters:(\d+)$/.exec(value)
-  return characters ? { style: 'characters', size: Number(characters[1]) } : DEFAULT_PASSWORD_STYLE
-}
 
 export type OverlayKind = 'login' | 'username' | 'registration' | 'identity' | 'card' | 'code'
 
@@ -200,7 +185,15 @@ export function overlayHost(): HTMLDivElement | null {
 export function showFillStatus(result: unknown): boolean {
   const present = (globalThis as OverlayGlobal).sesameOverlayPresentStatus
   if (typeof present !== 'function') return false
-  present(fillMessage(result))
+  const surface = recordString(result, 'surface')
+  const text = surface === 'totp'
+    ? oneTimeCodeMessage(result)
+    : surface === 'create'
+      ? createMessage(result)
+      : surface === 'change'
+        ? changeMessage(result)
+        : fillMessage(result)
+  present(text)
   return overlayHost()?.style.display === 'block'
 }
 
@@ -373,11 +366,15 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     releaseGate.rearm()
     positionOverlay()
     renderState()
-    if (!registrationMode && !identityMode) void refreshCapability()
+    void refreshCapability()
   }
 
   function hideOverlay() {
     if (host) host.style.display = 'none'
+    if (connectionRefreshTimer !== undefined) {
+      clearTimeout(connectionRefreshTimer)
+      connectionRefreshTimer = undefined
+    }
     anchorField = null
     shownKind = null
     identityMode = false
@@ -405,6 +402,20 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     host.style.left = `${window.scrollX + Math.max(margin, left)}px`
   }
 
+  function actionLabel(readyLabel: string, lockedLabel: string, offlineLabel: string): string {
+    const state = recordString(capability, 'state')
+    if (state === 'desktop-locked') return lockedLabel
+    if (state === 'desktop-offline') return offlineLabel
+    return readyLabel
+  }
+
+  function waitingStatus(): string {
+    const state = recordString(capability, 'state')
+    if (state === 'desktop-offline') return 'Opening Sesame…'
+    if (state === 'desktop-locked') return 'Unlock Sesame to continue…'
+    return ''
+  }
+
   function renderState() {
     if (!button) return
     const blocked = !releaseGate.isOpen()
@@ -414,12 +425,16 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     if (cardButton) {
       cardButton.hidden = !(cardMode && cardFieldsAvailable.length > 0)
       cardButton.disabled = filling || blocked
-      cardButton.textContent = filling ? 'Filling…' : 'Fill card'
+      cardButton.textContent = filling
+        ? 'Filling…'
+        : actionLabel('Fill card', 'Unlock Sesame to fill card', 'Open Sesame to fill card')
     }
     if (codeButton) {
       codeButton.hidden = !codeMode
       codeButton.disabled = filling || blocked
-      codeButton.textContent = filling ? 'Filling…' : 'Fill code'
+      codeButton.textContent = filling
+        ? 'Filling…'
+        : actionLabel('Fill code', 'Unlock Sesame to fill code', 'Open Sesame to fill code')
     }
     if (cardMode || codeMode) {
       button.hidden = true
@@ -439,7 +454,9 @@ export function attachInlineButton(options: OverlayOptions): () => void {
         identityButton.className = 'fill'
         identityButton.hidden = false
         identityButton.disabled = filling || blocked
-        identityButton.textContent = filling ? 'Filling…' : 'Fill identity'
+        identityButton.textContent = filling
+          ? 'Filling…'
+          : actionLabel('Fill identity', 'Unlock Sesame to fill identity', 'Open Sesame to fill identity')
       }
       return
     }
@@ -452,7 +469,9 @@ export function attachInlineButton(options: OverlayOptions): () => void {
       identityButton.className = 'identity'
       identityButton.hidden = identityFieldsAvailable.length === 0
       identityButton.disabled = filling || blocked
-      identityButton.textContent = filling ? 'Filling…' : 'Fill identity'
+      identityButton.textContent = filling
+        ? 'Filling…'
+        : actionLabel('Fill identity', 'Unlock Sesame to fill identity', 'Open Sesame to fill identity')
     }
     if (filling) {
       button.textContent = registrationMode ? 'Creating…' : 'Filling…'
@@ -461,16 +480,22 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     }
     button.disabled = blocked
     if (registrationMode) {
-      button.textContent = 'Create password with Sesame'
+      button.textContent = actionLabel(
+        'Create password with Sesame',
+        'Unlock and create password',
+        'Open Sesame and create password',
+      )
       return
     }
     const state = recordString(capability, 'state')
     button.textContent =
-      state === 'locked'
+      state === 'desktop-locked'
         ? 'Unlock Sesame to fill'
-        : state === 'desktop-offline' || state === 'unavailable'
-          ? 'Open Sesame'
-          : 'Fill with Sesame'
+        : state === 'desktop-offline'
+          ? 'Open Sesame to fill'
+          : state === 'unavailable'
+            ? 'Open Sesame'
+            : 'Fill with Sesame'
   }
 
   async function refreshCapability(force = false) {
@@ -511,45 +536,23 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     if (filling || !anchorField) return
     filling = true
     renderState()
-    if (status) status.textContent = ''
+    if (status) status.textContent = waitingStatus()
     try {
       if (registrationMode) {
         const result = await options.onCreatePasswordRequest?.(registrationChoiceStyle(choiceValue))
         if (status) status.textContent = createMessage(result)
+        capability = undefined
+        capabilityAt = 0
+        void refreshCapability(true)
       } else {
-        if (!capability) await refreshCapability(true)
-        const connectionState = recordString(capability, 'state')
-        if (
-          connectionState === 'locked' ||
-          connectionState === 'desktop-offline' ||
-          connectionState === 'unavailable'
-        ) {
-          const result = await options.onOpenDesktop()
-          if (recordString(result, 'state') === 'opened') {
-            if (status)
-              status.textContent =
-                connectionState === 'locked'
-                  ? 'Sesame is open. Unlock it to continue.'
-                  : 'Opening Sesame…'
-            capability = undefined
-            capabilityAt = 0
-            connectionRefreshTimer = setTimeout(() => {
-              void refreshCapability(true)
-            }, 750)
-          } else if (status) {
-            status.textContent =
-              'Sesame could not be opened. Start the desktop app once and try again.'
-          }
-          return
-        }
         const result = await options.onFillRequest()
         if (status) status.textContent = fillMessage(result)
+        capability = undefined
+        capabilityAt = 0
         if (recordString(result, 'state') === 'filled') {
           hideTimer = setTimeout(hideOverlay, 4_000)
         } else {
-          capability = undefined
-          capabilityAt = 0
-          void refreshCapability()
+          void refreshCapability(true)
         }
       }
     } catch {
@@ -592,13 +595,17 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     if (filling || !anchorField) return
     filling = true
     renderState()
-    if (status) status.textContent = ''
+    if (status) status.textContent = waitingStatus()
     try {
       beforeRequest?.()
       const result = await request()
       if (status) status.textContent = message(result)
+      capability = undefined
+      capabilityAt = 0
       if (hideOnSuccess && isRecord(result) && result.ok === true) {
         hideTimer = setTimeout(hideOverlay, 4_000)
+      } else {
+        void refreshCapability(true)
       }
     } catch {
       if (status) status.textContent = 'Sesame could not fill this form.'
@@ -860,8 +867,21 @@ export function cardFillMessage(result: unknown): string {
   if (code === 'no-fields') return 'No card fields to fill on this form.'
   if (code === 'untrusted-frame') return 'Sesame does not fill a card in this embedded frame.'
   if (code === 'insecure-page') return 'Sesame only fills a card on an https page.'
-  if (code === 'cancelled') return 'Card fill was declined.'
-  if (code === 'page-changed') return 'The page changed before the card was filled.'
+  if (code === 'card-suggestions-disabled') return 'Card suggestions are disabled in the extension settings.'
+  if (code === 'no-match') return 'No saved card is available. Add one in Sesame.'
+  if (code === 'vault-locked' || code === 'locked') return 'Unlock Sesame, then try again.'
+  if (code === 'desktop-unavailable' || code === 'host-not-found') return 'Open Sesame, then try again.'
+  if (code === 'approval-declined' || code === 'cancelled') return 'Card fill was declined.'
+  if (code === 'approval-timeout' || code === 'approval-unavailable' || code === 'stale-request') {
+    return 'Approval expired. Try filling again.'
+  }
+  if (code === 'host-disconnected' || code === 'host-exited' || code === 'host-communication-failed' || code === 'timeout') {
+    return 'The desktop connection closed. Keep Sesame open and try again.'
+  }
+  if (code === 'protocol-mismatch') return 'The Sesame desktop app needs an update to fill this card.'
+  if (code === 'fill-in-progress') return 'Sesame is already busy. Try again in a moment.'
+  if (code === 'page-changed' || code === 'stale-document') return 'The page changed before the card was filled.'
+  if (code === 'field-write-failed') return 'This site blocked the field update. Nothing was submitted.'
   return 'Sesame could not fill this form.'
 }
 
@@ -907,18 +927,53 @@ export function identityFillMessage(result: unknown): string {
 }
 
 export function createMessage(result: unknown): string {
-  if (isRecord(result) && result.ok === true) return 'Sesame saved a new login. Submit the form, then confirm in Sesame.'
+  const lookalike = lookalikeWarningForResult(result)
+  if (lookalike) return lookalike
+  if (isRecord(result) && result.ok === true) {
+    return result.usernameFilled === true
+      ? 'Sesame filled your email and password and saved the new login. Submit the form, then confirm in Sesame.'
+      : 'Sesame saved a new login. Submit the form, then confirm in Sesame.'
+  }
   const code = recordString(result, 'code')
   if (code === 'password-change-form') return 'Choose Change password in the Sesame popup for this form.'
+  if (code === 'not-registration-form') return 'This is not a sign-up form. Nothing was filled.'
   if (code === 'multiple-matches') return 'More than one form is visible. Sesame did not guess.'
   if (code === 'pending-version-unsupported') return 'Update the Sesame desktop app to create passwords here.'
+  if (code === 'protocol-mismatch') return 'Update Sesame and the extension, then try again.'
   if (code === 'password-limit-too-short') return "This site's password limit is too short for Sesame to create a password here."
-  if (code === 'vault-locked') return 'Unlock Sesame, then try again.'
+  if (code === 'vault-locked' || code === 'locked') return 'Unlock Sesame, then try again.'
   if (code === 'approval-declined' || code === 'cancelled') return 'Nothing was created.'
-  if (code === 'approval-timeout') return 'The approval expired. Try again.'
+  if (code === 'approval-timeout' || code === 'approval-unavailable' || code === 'stale-request') return 'The approval expired. Try again.'
   if (code === 'desktop-unavailable' || code === 'host-not-found') return 'Open Sesame, then try again.'
+  if (code === 'host-disconnected' || code === 'host-exited' || code === 'host-communication-failed' || code === 'timeout') {
+    return 'The desktop connection closed. Keep Sesame open and try again.'
+  }
+  if (code === 'page-changed' || code === 'stale-document') return 'The page changed before Sesame could fill it. Check Sesame.'
   if (code === 'fill-in-progress') return 'Sesame is already busy. Try again in a moment.'
   return 'Sesame could not create a password for this form.'
+}
+
+export function changeMessage(result: unknown): string {
+  const lookalike = lookalikeWarningForResult(result)
+  if (lookalike) return lookalike
+  const code = recordString(result, 'code')
+  if (code === 'not-password-change-form') return 'This is not a password-change form. Nothing was filled.'
+  if (code === 'no-match') return 'No saved login matches this site.'
+  if (code === 'multiple-matches') return 'More than one form is visible. Sesame did not guess.'
+  if (code === 'pending-version-unsupported') return 'Update the Sesame desktop app to change passwords here.'
+  if (code === 'protocol-mismatch') return 'Update Sesame and the extension, then try again.'
+  if (code === 'password-limit-too-short') return "This site's password limit is too short for Sesame to create a password here."
+  if (code === 'vault-locked' || code === 'locked') return 'Unlock Sesame, then try again.'
+  if (code === 'approval-declined') return 'Nothing was changed. The request was declined in Sesame.'
+  if (code === 'cancelled') return 'The request was cancelled, so check Sesame in case the password was already saved.'
+  if (code === 'approval-timeout' || code === 'approval-unavailable' || code === 'stale-request') return 'The approval expired. Try again.'
+  if (code === 'desktop-unavailable' || code === 'host-not-found') return 'Open Sesame, then try again.'
+  if (code === 'host-disconnected' || code === 'host-exited' || code === 'host-communication-failed' || code === 'timeout') {
+    return 'The desktop connection closed. Keep Sesame open and try again.'
+  }
+  if (code === 'page-changed' || code === 'stale-document') return 'The page changed before Sesame could fill it. Check Sesame.'
+  if (code === 'fill-in-progress') return 'Sesame is already busy. Try again in a moment.'
+  return 'Sesame could not change the password for this form.'
 }
 
 function recordString(value: unknown, key: string): string {

@@ -6,6 +6,7 @@ import {
   FILL_LOOKALIKE_PROTOCOL_VERSION,
   FILL_MATCH_PROTOCOL_VERSION,
   FILL_SITE_PROTOCOL_VERSION,
+  LOCKED_AND_SIGNUP_PROTOCOL_VERSION,
   MAX_CREDENTIAL_FIELD,
   MAX_LOOKALIKE_HOST,
   PROTOCOL_VERSION,
@@ -89,7 +90,8 @@ describe('makeRequest', () => {
   })
 
   it('stamps every request with the protocol version its host checks', () => {
-    expect(makeRequest('capabilities').version).toBe(CAPABILITIES_PROTOCOL_VERSION)
+    expect(makeRequest('capabilities').version).toBe(LOCKED_AND_SIGNUP_PROTOCOL_VERSION)
+    expect(makeRequest('capabilities', CAPABILITIES_PROTOCOL_VERSION).version).toBe(CAPABILITIES_PROTOCOL_VERSION)
     expect(makeRequest('activate').version).toBe(PROTOCOL_VERSION)
     expect(fillRequest('both').version).toBe(FILL_SITE_PROTOCOL_VERSION)
     expect(makeRequest('fill', 'https://example.test', 'both', FILL_LOOKALIKE_PROTOCOL_VERSION).version)
@@ -651,20 +653,23 @@ describe('one-time code responses', () => {
 })
 
 describe('isCapabilities', () => {
-  it('accepts only desktop availability', () => {
+  it('accepts desktop availability and optional lock state only when desktop is running', () => {
     expect(isCapabilities({ desktopAvailable: true })).toBe(true)
     expect(isCapabilities({ desktopAvailable: false })).toBe(true)
-    expect(isCapabilities({ desktopAvailable: true, locked: false })).toBe(false)
+    expect(isCapabilities({ desktopAvailable: true, locked: false })).toBe(true)
+    expect(isCapabilities({ desktopAvailable: true, locked: true })).toBe(true)
+    expect(isCapabilities({ desktopAvailable: false, locked: true })).toBe(false)
     expect(isCapabilities({})).toBe(false)
     expect(isCapabilities({ desktopAvailable: 'yes' })).toBe(false)
   })
 })
 
 describe('capabilities responses', () => {
-  const request = makeRequest('capabilities')
+  const v6Request = makeRequest('capabilities', CAPABILITIES_PROTOCOL_VERSION)
+  const v9Request = makeRequest('capabilities', LOCKED_AND_SIGNUP_PROTOCOL_VERSION)
 
-  it('decodes a reply that carries no lock state', () => {
-    expect(respond(request, { type: 'capabilities', installed: true, desktopAvailable: true }))
+  it('decodes a v6 reply that carries no lock state', () => {
+    expect(respond(v6Request, { type: 'capabilities', installed: true, desktopAvailable: true }))
       .toEqual({
         ok: true,
         protocolVersion: CAPABILITIES_PROTOCOL_VERSION,
@@ -672,8 +677,33 @@ describe('capabilities responses', () => {
       })
   })
 
+  it('decodes v9 replies with lock state when running and no lock state when closed', () => {
+    expect(respond(v9Request, { type: 'capabilities', installed: true, desktopAvailable: true, locked: true }))
+      .toEqual({
+        ok: true,
+        protocolVersion: LOCKED_AND_SIGNUP_PROTOCOL_VERSION,
+        capabilities: { desktopAvailable: true, locked: true },
+      })
+    expect(respond(v9Request, { type: 'capabilities', installed: true, desktopAvailable: true, locked: false }))
+      .toEqual({
+        ok: true,
+        protocolVersion: LOCKED_AND_SIGNUP_PROTOCOL_VERSION,
+        capabilities: { desktopAvailable: true, locked: false },
+      })
+    expect(respond(v9Request, { type: 'capabilities', installed: true, desktopAvailable: false }))
+      .toEqual({
+        ok: true,
+        protocolVersion: LOCKED_AND_SIGNUP_PROTOCOL_VERSION,
+        capabilities: { desktopAvailable: false },
+      })
+    expect(respond(v9Request, { type: 'capabilities', installed: true, desktopAvailable: true }))
+      .toEqual({ ok: false, code: 'invalid-response' })
+    expect(respond(v9Request, { type: 'capabilities', installed: true, desktopAvailable: false, locked: true }))
+      .toEqual({ ok: false, code: 'unsafe-response' })
+  })
+
   it('accepts and drops the legacy lock fields', () => {
-    expect(respond({ ...request, version: PROTOCOL_VERSION }, {
+    expect(respond({ ...v6Request, version: PROTOCOL_VERSION }, {
       type: 'capabilities',
       installed: true,
       desktopAvailable: true,
@@ -687,22 +717,22 @@ describe('capabilities responses', () => {
   })
 
   it('refuses a missing desktop flag, an inconsistent legacy pair, or an extra field', () => {
-    expect(respond(request, { type: 'capabilities', installed: true }))
+    expect(respond(v6Request, { type: 'capabilities', installed: true }))
       .toEqual({ ok: false, code: 'invalid-response' })
-    expect(respond(request, {
+    expect(respond(v6Request, {
       type: 'capabilities',
       installed: true,
       desktopAvailable: true,
       locked: true,
       fillAvailable: true,
     })).toEqual({ ok: false, code: 'unsafe-response' })
-    expect(respond(request, {
+    expect(respond(v6Request, {
       type: 'capabilities',
       installed: true,
       desktopAvailable: true,
       locked: true,
     })).toEqual({ ok: false, code: 'unsafe-response' })
-    expect(respond(request, {
+    expect(respond(v6Request, {
       type: 'capabilities',
       installed: true,
       desktopAvailable: true,
@@ -743,12 +773,37 @@ describe('protocol 8 pending passwords', () => {
   const handle = 'fictional-handle-for-examples-only-AAAAAAAA'
 
   it('builds change and create requests that carry no password', () => {
-    for (const request of [makeChangeRequest('https://example.com/'), makeCreateRequest('https://example.com', { style: 'passphrase', size: 6 })]) {
-      expect(request.version).toBe(PENDING_PASSWORD_PROTOCOL_VERSION)
-      expect(Object.keys(request).sort()).toEqual(['origin', 'requestId', 'size', 'style', 'type', 'version'])
-      expect(request.origin).toBe('https://example.com')
-      expect(isNativeRequest(request)).toBe(true)
-    }
+    const change = makeChangeRequest('https://example.com/')
+    expect(change.version).toBe(PENDING_PASSWORD_PROTOCOL_VERSION)
+    expect(Object.keys(change).sort()).toEqual(['origin', 'requestId', 'size', 'style', 'type', 'version'])
+    expect(change.origin).toBe('https://example.com')
+    expect(isNativeRequest(change)).toBe(true)
+
+    const createV9 = makeCreateRequest('https://example.com', { style: 'passphrase', size: 6 })
+    expect(createV9.version).toBe(LOCKED_AND_SIGNUP_PROTOCOL_VERSION)
+    expect(Object.keys(createV9).sort()).toEqual(['origin', 'requestId', 'size', 'style', 'type', 'version'])
+    expect(isNativeRequest(createV9)).toBe(true)
+
+    const createV8 = makeCreateRequest('https://example.com', { style: 'passphrase', size: 6 }, PENDING_PASSWORD_PROTOCOL_VERSION)
+    expect(createV8.version).toBe(PENDING_PASSWORD_PROTOCOL_VERSION)
+    expect(isNativeRequest(createV8)).toBe(true)
+
+    expect(respond(createV9, {
+      type: 'created',
+      password: 'fictional-new-pass-1',
+      handle,
+      username: 'casey@example.test',
+    })).toEqual({
+      ok: true,
+      created: { password: 'fictional-new-pass-1', handle, username: 'casey@example.test' },
+    })
+
+    expect(respond(createV8, {
+      type: 'created',
+      password: 'fictional-new-pass-1',
+      handle,
+      username: 'casey@example.test',
+    })).toEqual({ ok: false, code: 'unsafe-response' })
   })
 
   it('refuses a request with a password, an unknown style or a short handle', () => {

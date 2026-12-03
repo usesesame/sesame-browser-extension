@@ -7,7 +7,14 @@ import { fillCardSurface } from './card-writer'
 import { fillOneTimeCodeSurface, inspectOneTimeCodeSurface } from './one-time-code'
 import { attachInlineButton, showFillStatus } from './overlay'
 import { fillPasswordChangeSurface } from './password-change'
-import { captureSignupUsername, fillGeneratedRegistration, fillRegistrationSurface, inspectPasswordSurface, inspectRegistrationSurface } from './registration'
+import {
+  armSignupUsernameCapture,
+  captureSignupUsername,
+  fillGeneratedRegistration,
+  fillRegistrationSurface,
+  inspectPasswordSurface,
+  inspectRegistrationSurface,
+} from './registration'
 import { saveCurrentLogin } from './signup-capture'
 
 type GlobalApi = {
@@ -22,6 +29,7 @@ type GlobalApi = {
   sesameFillRegistrationSurface: typeof fillRegistrationSurface
   sesameFillGeneratedRegistration: typeof fillGeneratedRegistration
   sesameCaptureSignupUsername: typeof captureSignupUsername
+  sesameArmSignupUsernameCapture: typeof armSignupUsernameCapture
   sesameInspectRegistrationSurface: typeof inspectRegistrationSurface
   sesameInspectPasswordSurface: typeof inspectPasswordSurface
   sesameFillPasswordChangeSurface: typeof fillPasswordChangeSurface
@@ -43,6 +51,7 @@ const api: GlobalApi = {
   sesameFillRegistrationSurface: fillRegistrationSurface,
   sesameFillGeneratedRegistration: fillGeneratedRegistration,
   sesameCaptureSignupUsername: captureSignupUsername,
+  sesameArmSignupUsernameCapture: armSignupUsernameCapture,
   sesameInspectRegistrationSurface: inspectRegistrationSurface,
   sesameInspectPasswordSurface: inspectPasswordSurface,
   sesameFillPasswordChangeSurface: fillPasswordChangeSurface,
@@ -80,6 +89,7 @@ export {
   fillRegistrationSurface,
   fillGeneratedRegistration,
   captureSignupUsername,
+  armSignupUsernameCapture,
   inspectRegistrationSurface,
   inspectPasswordSurface,
   fillPasswordChangeSurface,

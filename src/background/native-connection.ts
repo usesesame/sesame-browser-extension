@@ -6,6 +6,8 @@ import {
   CAPABILITIES_PROTOCOL_VERSION,
   FILL_LOOKALIKE_PROTOCOL_VERSION,
   FILL_SITE_PROTOCOL_VERSION,
+  LOCKED_AND_SIGNUP_PROTOCOL_VERSION,
+  PENDING_PASSWORD_PROTOCOL_VERSION,
   makeIdentityRequest,
   makeCardRequest,
   makeChangeRequest,
@@ -15,6 +17,7 @@ import {
   makeSaveRequest,
   makeTotpRequest,
   safeNativeResponse,
+  type DesktopCapabilities,
   type FillFields,
   type FillMatchKind,
   type IdentityFieldKey,
@@ -31,6 +34,14 @@ import {
 import type { Browser, NativePort } from '../platform/chrome'
 
 export const NATIVE_PROBE_BUDGET_MS = 7_500
+const DESKTOP_LAUNCH_WAIT_MS = 20_000
+const DESKTOP_LAUNCH_POLL_MS = 1_000
+
+type LaunchOptions = {
+  timeoutMs?: number
+  signal?: AbortSignal
+  sleep?: (milliseconds: number) => Promise<void>
+}
 
 const TRANSIENT_PROBE_ERRORS = new Set([
   'host-disconnected',
@@ -43,7 +54,7 @@ const TRANSIENT_PROBE_ERRORS = new Set([
 export interface NativeProbeResult {
   ok: true
   protocolVersion: number
-  capabilities: { desktopAvailable: boolean }
+  capabilities: DesktopCapabilities
   latencyMs: number
   attempts: number
 }
@@ -78,8 +89,7 @@ export async function probeNativeHost(
   for (let attempt = 1; attempt <= totalAttempts; attempt += 1) {
     attempts = attempt
     const remainingMs = Math.floor(deadline - performance.now())
-    // Fresh request id per attempt: a delayed earlier response is never accepted.
-    result = await connectOnce(browser, makeRequest('capabilities'), {
+    result = await probeCapabilitiesOnce(browser, {
       timeoutMs: Math.max(1, Math.min(timeoutMs, remainingMs)),
       signal: options.signal,
     })
@@ -102,11 +112,28 @@ export async function probeNativeHost(
   }
   return {
     ok: true,
-    protocolVersion: result.response.protocolVersion ?? CAPABILITIES_PROTOCOL_VERSION,
+    protocolVersion: result.response.protocolVersion ?? LOCKED_AND_SIGNUP_PROTOCOL_VERSION,
     capabilities: result.response.capabilities,
     latencyMs,
     attempts,
   }
+}
+
+async function probeCapabilitiesOnce(
+  browser: Browser,
+  options: { timeoutMs: number; signal?: AbortSignal },
+): Promise<ConnectOnceResult | ConnectOnceFailure> {
+  const deadline = performance.now() + options.timeoutMs
+  const result = await connectOnce(browser, makeRequest('capabilities', LOCKED_AND_SIGNUP_PROTOCOL_VERSION), options)
+  if (!result.ok && result.code === 'capabilities-version-unsupported' && !options.signal?.aborted) {
+    const remainingMs = Math.floor(deadline - performance.now())
+    if (remainingMs <= 0) return { ok: false, code: 'native-timeout' }
+    return connectOnce(browser, makeRequest('capabilities', CAPABILITIES_PROTOCOL_VERSION), {
+      timeoutMs: remainingMs,
+      signal: options.signal,
+    })
+  }
+  return result
 }
 
 export interface NativeFillResult {
@@ -140,17 +167,78 @@ export async function openDesktop(
     : { ok: false, code: 'invalid-response' }
 }
 
+function abortableSleep(milliseconds: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve()
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, milliseconds)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+async function waitForDesktopAfterLaunch(
+  browser: Browser,
+  options: LaunchOptions,
+): Promise<'ready' | 'cancelled' | 'unavailable'> {
+  const sleep = options.sleep
+    ? (milliseconds: number) => options.sleep!(milliseconds)
+    : (milliseconds: number) => abortableSleep(milliseconds, options.signal)
+  const deadline = performance.now() + DESKTOP_LAUNCH_WAIT_MS
+  while (performance.now() < deadline) {
+    if (options.signal?.aborted) return 'cancelled'
+    const remainingBeforeSleep = Math.floor(deadline - performance.now())
+    if (remainingBeforeSleep <= 0) break
+    await sleep(Math.min(DESKTOP_LAUNCH_POLL_MS, remainingBeforeSleep))
+    if (options.signal?.aborted) return 'cancelled'
+    const remainingMs = Math.floor(deadline - performance.now())
+    if (remainingMs <= 0) break
+    const probe = await probeCapabilitiesOnce(browser, {
+      timeoutMs: Math.min(NATIVE_PROBE_TIMEOUT_MS, remainingMs),
+      signal: options.signal,
+    })
+    if (options.signal?.aborted) return 'cancelled'
+    if (probe.ok && probe.response.capabilities?.desktopAvailable) return 'ready'
+  }
+  return 'unavailable'
+}
+
+async function connectLaunchingDesktop(
+  browser: Browser,
+  send: (connection: { timeoutMs: number; signal?: AbortSignal }) => Promise<ConnectOnceResult | ConnectOnceFailure>,
+  options: LaunchOptions = {},
+  defaultTimeoutMs = NATIVE_FILL_TIMEOUT_MS,
+): Promise<ConnectOnceResult | ConnectOnceFailure> {
+  const connection = { timeoutMs: options.timeoutMs ?? defaultTimeoutMs, signal: options.signal }
+  const first = await send(connection)
+  if (first.ok || first.code !== 'desktop-unavailable' || options.signal?.aborted) return first
+  const activated = await openDesktop(browser, { signal: options.signal })
+  if (options.signal?.aborted) return { ok: false, code: 'cancelled' }
+  if (!activated.ok) return { ok: false, code: 'desktop-unavailable' }
+  const waited = await waitForDesktopAfterLaunch(browser, options)
+  if (waited === 'cancelled') return { ok: false, code: 'cancelled' }
+  if (waited !== 'ready') return { ok: false, code: 'desktop-unavailable' }
+  return send(connection)
+}
+
 export async function requestFill(
   browser: Browser,
   origin: string,
-  options: { timeoutMs?: number; signal?: AbortSignal; fields?: FillFields } = {}
+  options: LaunchOptions & { fields?: FillFields } = {}
 ): Promise<NativeFillResult | NativeFillFailure> {
   const fields = options.fields ?? 'both'
-  const connection = { timeoutMs: options.timeoutMs ?? NATIVE_FILL_TIMEOUT_MS, signal: options.signal }
-  let result = await connectOnce(browser, makeRequest('fill', origin, fields, FILL_SITE_PROTOCOL_VERSION), connection)
-  if (!result.ok && result.code === 'fill-version-unsupported') {
-    result = await connectOnce(browser, makeRequest('fill', origin, fields, FILL_LOOKALIKE_PROTOCOL_VERSION), connection)
-  }
+  const result = await connectLaunchingDesktop(browser, async (connection) => {
+    const attempt = await connectOnce(browser, makeRequest('fill', origin, fields, FILL_SITE_PROTOCOL_VERSION), connection)
+    if (!attempt.ok && attempt.code === 'fill-version-unsupported' && !connection.signal?.aborted) {
+      return connectOnce(browser, makeRequest('fill', origin, fields, FILL_LOOKALIKE_PROTOCOL_VERSION), connection)
+    }
+    return attempt
+  }, options)
   if (!result.ok) {
     return result
   }
@@ -174,12 +262,12 @@ export async function requestIdentityFill(
   browser: Browser,
   origin: string,
   fields: readonly IdentityFieldKey[],
-  options: { timeoutMs?: number; signal?: AbortSignal } = {}
+  options: LaunchOptions = {}
 ): Promise<NativeIdentityResult | NativeIdentityFailure> {
-  const result = await connectOnce(
+  const result = await connectLaunchingDesktop(
     browser,
-    makeIdentityRequest(origin, fields),
-    { timeoutMs: options.timeoutMs ?? NATIVE_FILL_TIMEOUT_MS, signal: options.signal }
+    (connection) => connectOnce(browser, makeIdentityRequest(origin, fields), connection),
+    options,
   )
   if (!result.ok) {
     return { ok: false, code: result.code }
@@ -194,9 +282,13 @@ export async function requestCardFill(
   browser: Browser,
   origin: string,
   fields: readonly CardFieldKey[],
-  options: { timeoutMs?: number; signal?: AbortSignal } = {}
+  options: LaunchOptions = {}
 ): Promise<{ ok: true; card: CardFields } | { ok: false; code: string }> {
-  const result = await connectOnce(browser, makeCardRequest(origin, fields), { timeoutMs: options.timeoutMs ?? NATIVE_FILL_TIMEOUT_MS, signal: options.signal })
+  const result = await connectLaunchingDesktop(
+    browser,
+    (connection) => connectOnce(browser, makeCardRequest(origin, fields), connection),
+    options,
+  )
   if (!result.ok) return { ok: false, code: result.code }
   return result.response.card ? { ok: true, card: result.response.card } : { ok: false, code: 'invalid-response' }
 }
@@ -215,12 +307,12 @@ export interface NativeTotpFailure {
 export async function requestTotpCode(
   browser: Browser,
   origin: string,
-  options: { timeoutMs?: number; signal?: AbortSignal } = {}
+  options: LaunchOptions = {}
 ): Promise<NativeTotpResult | NativeTotpFailure> {
-  const result = await connectOnce(
+  const result = await connectLaunchingDesktop(
     browser,
-    makeTotpRequest(origin),
-    { timeoutMs: options.timeoutMs ?? NATIVE_FILL_TIMEOUT_MS, signal: options.signal }
+    (connection) => connectOnce(browser, makeTotpRequest(origin), connection),
+    options,
   )
   if (!result.ok) return { ok: false, code: result.code }
   return result.response.totpCode !== undefined && result.response.remainingSeconds !== undefined
@@ -241,12 +333,16 @@ export async function requestSave(
   browser: Browser,
   origin: string,
   payload: { password: string; kind: 'new' | 'update'; title?: string; username?: string },
-  options: { timeoutMs?: number; signal?: AbortSignal } = {}
+  options: LaunchOptions = {}
 ): Promise<NativeSaveResult | NativeSaveFailure> {
-  const result = await connectOnce(
+  const result = await connectLaunchingDesktop(
     browser,
-    makeSaveRequest(origin, payload.password, payload.kind, { title: payload.title, username: payload.username }),
-    { timeoutMs: options.timeoutMs ?? NATIVE_FILL_TIMEOUT_MS, signal: options.signal }
+    (connection) => connectOnce(
+      browser,
+      makeSaveRequest(origin, payload.password, payload.kind, { title: payload.title, username: payload.username }),
+      connection,
+    ),
+    options,
   )
   if (!result.ok) {
     return { ok: false, code: result.code }
@@ -258,9 +354,14 @@ export async function requestChange(
   browser: Browser,
   origin: string,
   style: PasswordStyle,
-  options: { timeoutMs?: number; signal?: AbortSignal } = {}
+  options: LaunchOptions = {}
 ): Promise<{ ok: true; changed: ChangedPasswords } | { ok: false; code: string; lookalike?: string }> {
-  const result = await connectPendingPassword(browser, makeChangeRequest(origin, style), options)
+  const result = await connectLaunchingDesktop(
+    browser,
+    (connection) => connectPendingPassword(browser, () => makeChangeRequest(origin, style), connection),
+    options,
+    NATIVE_PENDING_PASSWORD_TIMEOUT_MS,
+  )
   if (!result.ok) return result
   return result.response.changed ? { ok: true, changed: result.response.changed } : { ok: false, code: 'invalid-response' }
 }
@@ -269,9 +370,30 @@ export async function requestCreate(
   browser: Browser,
   origin: string,
   style: PasswordStyle,
-  options: { timeoutMs?: number; signal?: AbortSignal } = {}
+  options: LaunchOptions = {}
 ): Promise<{ ok: true; created: CreatedPassword } | { ok: false; code: string }> {
-  const result = await connectPendingPassword(browser, makeCreateRequest(origin, style), options)
+  const result = await connectLaunchingDesktop(
+    browser,
+    async (connection) => {
+      const attempt = await connectOnce(
+        browser,
+        makeCreateRequest(origin, style, LOCKED_AND_SIGNUP_PROTOCOL_VERSION),
+        connection,
+      )
+      if (!attempt.ok && attempt.code === 'create-version-unsupported' && !connection.signal?.aborted) {
+        return connectPendingPassword(
+          browser,
+          () => makeCreateRequest(origin, style, PENDING_PASSWORD_PROTOCOL_VERSION),
+          connection,
+        )
+      }
+      return !attempt.ok && UNANSWERED_PENDING_PASSWORD_CODES.has(attempt.code)
+        ? { ok: false, code: 'pending-version-unsupported' }
+        : attempt
+    },
+    options,
+    NATIVE_PENDING_PASSWORD_TIMEOUT_MS,
+  )
   if (!result.ok) return { ok: false, code: result.code }
   return result.response.created ? { ok: true, created: result.response.created } : { ok: false, code: 'invalid-response' }
 }
@@ -280,10 +402,10 @@ const UNANSWERED_PENDING_PASSWORD_CODES = new Set(['host-disconnected', 'host-ex
 
 async function connectPendingPassword(
   browser: Browser,
-  request: Extract<NativeRequest, { type: 'change' | 'create' }>,
-  options: { timeoutMs?: number; signal?: AbortSignal },
+  build: () => Extract<NativeRequest, { type: 'change' | 'create' }>,
+  connection: { timeoutMs: number; signal?: AbortSignal },
 ): Promise<ConnectOnceResult | ConnectOnceFailure> {
-  const result = await connectOnce(browser, request, { timeoutMs: options.timeoutMs ?? NATIVE_PENDING_PASSWORD_TIMEOUT_MS, signal: options.signal })
+  const result = await connectOnce(browser, build(), connection)
   return !result.ok && UNANSWERED_PENDING_PASSWORD_CODES.has(result.code)
     ? { ok: false, code: 'pending-version-unsupported' }
     : result
@@ -294,9 +416,13 @@ export async function requestPending(
   origin: string,
   handle: string,
   action: PendingAction,
-  options: { timeoutMs?: number; signal?: AbortSignal; username?: string } = {}
+  options: LaunchOptions & { username?: string } = {}
 ): Promise<{ ok: true; state: PendingState } | { ok: false; code: string }> {
-  const result = await connectOnce(browser, makePendingRequest(origin, handle, action, options.username), { timeoutMs: options.timeoutMs ?? NATIVE_PROBE_TIMEOUT_MS, signal: options.signal })
+  const send = (connection: { timeoutMs: number; signal?: AbortSignal }) =>
+    connectOnce(browser, makePendingRequest(origin, handle, action, options.username), connection)
+  const result = action === 'accepted'
+    ? await connectLaunchingDesktop(browser, send, options, NATIVE_FILL_TIMEOUT_MS)
+    : await send({ timeoutMs: options.timeoutMs ?? NATIVE_PROBE_TIMEOUT_MS, signal: options.signal })
   if (!result.ok) return { ok: false, code: result.code }
   return result.response.pendingState ? { ok: true, state: result.response.pendingState } : { ok: false, code: 'invalid-response' }
 }
@@ -305,7 +431,7 @@ interface ConnectOnceResult {
   ok: true
   response: {
     protocolVersion?: number
-    capabilities?: { desktopAvailable: boolean }
+    capabilities?: DesktopCapabilities
     opened?: true
     credential?: { username: string; password: string }
     matchKind?: FillMatchKind

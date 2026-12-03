@@ -20,7 +20,9 @@ function olderDesktopReply(request: Record<string, unknown>): unknown {
 
 function currentDesktopReply(request: Record<string, unknown>): unknown {
   if (request.type === 'capabilities') {
-    return { version: request.version, type: 'capabilities', requestId: request.requestId, installed: true, desktopAvailable: true }
+    return request.version === 9
+      ? { version: 9, type: 'capabilities', requestId: request.requestId, installed: true, desktopAvailable: true, locked: false }
+      : { version: request.version, type: 'capabilities', requestId: request.requestId, installed: true, desktopAvailable: true }
   }
   return {
     version: request.version,
@@ -84,6 +86,9 @@ function hostBrowser(hosts: HostReply[]): { browser: Browser; requests: Record<s
 }
 
 function desktopBeforeSiteRulesReply(request: Record<string, unknown>): unknown {
+  if (request.type === 'capabilities' && request.version !== 6) {
+    return { version: request.version, type: 'error', requestId: request.requestId, message: 'Unsupported protocol version.' }
+  }
   if (request.type === 'fill' && request.version !== 5) {
     return { version: request.version, type: 'error', requestId: request.requestId, message: 'Unsupported protocol version.' }
   }
@@ -112,7 +117,7 @@ describe('an older desktop that speaks only protocol 1 and 2', () => {
 
     expect(result).toEqual({ ok: false, code: 'protocol-mismatch', latencyMs: expect.any(Number), attempts: 1 })
     expect(requests).toHaveLength(1)
-    expect(requests[0]).toMatchObject({ version: 6, type: 'capabilities' })
+    expect(requests[0]).toMatchObject({ version: 9, type: 'capabilities' })
   })
 
   it('tells the user which desktop version to install', async () => {
@@ -176,6 +181,9 @@ describe('a desktop before protocol 8', () => {
   const versionEightFields = new Set(['style', 'size', 'handle', 'action'])
 
   function desktopBeforePendingPasswords(request: Record<string, unknown>): unknown {
+    if (request.type === 'capabilities' && request.version !== 6) {
+      return { version: request.version, type: 'error', requestId: request.requestId, message: 'Unsupported protocol version.' }
+    }
     if (Object.keys(request).some((key) => versionEightFields.has(key))) return EXITS_WITHOUT_ANSWER
     return currentDesktopReply(request)
   }
@@ -187,7 +195,7 @@ describe('a desktop before protocol 8', () => {
     await expect(requestChange(browser, pageOrigin, { style: 'characters', size: 20 })).resolves.toEqual({ ok: false, code: 'pending-version-unsupported' })
     await expect(requestCreate(browser, pageOrigin, { style: 'characters', size: 20 })).resolves.toEqual({ ok: false, code: 'pending-version-unsupported' })
 
-    expect(requests.map((request) => `${request.type}:${request.version}`)).toEqual(['change:8', 'create:8'])
+    expect(requests.map((request) => `${request.type}:${request.version}`)).toEqual(['change:8', 'create:9'])
     expect(requests.every((request) => !('password' in request))).toBe(true)
   })
 

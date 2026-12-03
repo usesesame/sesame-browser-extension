@@ -239,7 +239,13 @@ async function installDeferredNativeHost(): Promise<void> {
           const base = { version: request?.version ?? 1, requestId: request?.requestId }
           queueMicrotask(() => {
             if (request?.type === 'capabilities') {
-              listeners({ ...base, type: 'capabilities', installed: true, desktopAvailable: true })
+              listeners({
+                ...base,
+                type: 'capabilities',
+                installed: true,
+                desktopAvailable: true,
+                ...(request.version === 9 ? { locked: false } : {}),
+              })
               return
             }
             if (request?.type === 'pending') {

@@ -1,4 +1,4 @@
-import { isUsernameField } from './field-detector'
+import { isUsernameField, labelText } from './field-detector'
 import type { FillPhase } from './field-writer'
 import { isVisibleInput } from '../shared/dom'
 import { isRecord } from '../shared/values'
@@ -7,7 +7,7 @@ import { collectInputs, collectInputsOfType } from './input-scan'
 const REGISTRATION_VERSION = 1
 
 export type RegistrationOutcome =
-  | { version: 1; ok: true; code: 'registration-filled'; fieldsFilled: number; maxLength?: number }
+  | { version: 1; ok: true; code: 'registration-filled'; fieldsFilled: number; usernameFilled?: boolean; maxLength?: number }
   | { version: 1; ok: false; code: string }
 
 export type PasswordSurfaceKind = 'none' | 'login' | 'registration' | 'password-change' | 'ambiguous'
@@ -34,8 +34,112 @@ export function classifyPasswordFields(fields: HTMLInputElement[]): PasswordSurf
   return 'login'
 }
 
-// Writes a newly generated value only, never reads a field, never submits.
-export function fillRegistrationSurface(expectedOrigin: string, password: string): RegistrationOutcome {
+const OTHER_RECIPIENT_HINT = /invite|refer|friend|recipient|coupon|promo|voucher|gift|backup|recovery|emergency|secondary|parent|guardian|billing|shipping/
+const CONFIRM_EMAIL_HINT = /confirm|repeat|retype|re-?enter|verify|again/
+
+function fieldHints(field: HTMLInputElement): string {
+  return [
+    field.name,
+    field.id,
+    field.placeholder,
+    field.getAttribute('aria-label') ?? '',
+    labelText(field),
+  ].join(' ').toLowerCase()
+}
+
+function isEmailInput(field: HTMLInputElement): boolean {
+  return field.type.toLowerCase() === 'email'
+    || tokens(field.autocomplete).includes('email')
+    || /e-?mail/.test(fieldHints(field))
+}
+
+function registrationOwnerFor(passwordFields: readonly HTMLInputElement[], allInputs: readonly HTMLInputElement[]): Element | null {
+  const first = passwordFields[0]
+  if (!first) return null
+  if (first.form) return first.form
+  const passwordSet = new Set<HTMLInputElement>(passwordFields)
+  let container = first.parentElement
+  while (container && container !== document.body && container !== document.documentElement) {
+    const inside = allInputs.filter((field) => container!.contains(field))
+    const containsAllPasswords = passwordFields.every((field) => container!.contains(field))
+    const hasExtraPassword = inside.some((field) => field.type.toLowerCase() === 'password' && !passwordSet.has(field))
+    if (hasExtraPassword) break
+    if (containsAllPasswords && inside.some((field) => field.type.toLowerCase() !== 'password' && isUsernameField(field))) {
+      return container
+    }
+    container = container.parentElement
+  }
+  return first.parentElement ?? first
+}
+
+function registrationUsernameTargets(passwordFields: readonly HTMLInputElement[], username: string): HTMLInputElement[] {
+  const scan = collectInputs(document)
+  if (scan.truncated) return []
+  const owner = registrationOwnerFor(passwordFields, scan.inputs)
+  if (!owner) return []
+  const form = passwordFields[0]?.form ?? null
+  const candidates = scan.inputs.filter((field) => {
+    if (field.type.toLowerCase() === 'password' || field.disabled || field.readOnly) return false
+    if (!isVisibleInput(field, { rejectAriaHiddenAncestor: true, minimumSize: 1 })) return false
+    if (!isUsernameField(field)) return false
+    if (OTHER_RECIPIENT_HINT.test(fieldHints(field))) return false
+    return form ? field.form === form : field.form === null && owner.contains(field)
+  })
+  if (candidates.length === 0) return []
+
+  const emailLike = candidates.filter(isEmailInput)
+  if (username.includes('@')) {
+    if (emailLike.length > 0) {
+      const primary = emailLike.find((field) => !CONFIRM_EMAIL_HINT.test(fieldHints(field))) ?? emailLike[0]
+      const confirm = emailLike.find((field) => field !== primary && CONFIRM_EMAIL_HINT.test(fieldHints(field)))
+      return confirm ? [primary, confirm] : [primary]
+    }
+    return candidates.length === 1 ? [candidates[0]] : []
+  }
+
+  const nonEmail = candidates.filter((field) => !isEmailInput(field))
+  return nonEmail.length > 0 ? [nonEmail[0]] : []
+}
+
+function writeInputValue(
+  field: HTMLInputElement,
+  value: string,
+  nativeValueSetter: (this: HTMLInputElement, value: string) => void,
+): boolean {
+  try {
+    try {
+      field.focus({ preventScroll: true })
+    } catch {
+      field.focus()
+    }
+    nativeValueSetter.call(field, value)
+    const inputEvent = typeof InputEvent === 'function'
+      ? new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText' })
+      : new Event('input', { bubbles: true, composed: true })
+    field.dispatchEvent(inputEvent)
+    field.dispatchEvent(new Event('change', { bubbles: true, composed: true }))
+    return true
+  } catch {
+    return false
+  }
+}
+
+const MAX_USERNAME_BYTES = 4096
+const UNSAFE_USERNAME_CHAR = /[\p{Cc}\p{Cf}\p{Cs}]/u
+
+function cleanOptionalUsername(username: string | null | undefined): string {
+  if (typeof username !== 'string') return ''
+  const trimmed = username.trim()
+  if (trimmed.length === 0 || UNSAFE_USERNAME_CHAR.test(trimmed)) return ''
+  if (new TextEncoder().encode(trimmed).byteLength > MAX_USERNAME_BYTES) return ''
+  return trimmed
+}
+
+export function fillRegistrationSurface(
+  expectedOrigin: string,
+  password: string,
+  username?: string | null,
+): RegistrationOutcome {
   if (typeof expectedOrigin !== 'string' || location.origin !== expectedOrigin) {
     return failure('origin-mismatch')
   }
@@ -58,31 +162,37 @@ export function fillRegistrationSurface(expectedOrigin: string, password: string
   const nativeValueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
   if (typeof nativeValueSetter !== 'function') return failure('field-write-failed')
 
-  let fieldsFilled = 0
-  for (const field of passwordFields) {
-    try {
-      try {
-        field.focus({ preventScroll: true })
-      } catch {
-        field.focus()
+  let usernameFilled = false
+  const cleanedUsername = cleanOptionalUsername(username)
+  if (cleanedUsername) {
+    const usernameTargets = registrationUsernameTargets(passwordFields, cleanedUsername)
+    for (const target of usernameTargets) {
+      if (target.maxLength >= 0 && cleanedUsername.length > target.maxLength) continue
+      if (writeInputValue(target, cleanedUsername, nativeValueSetter)) {
+        usernameFilled = true
       }
-      nativeValueSetter.call(field, password)
-      const inputEvent = typeof InputEvent === 'function'
-        ? new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText' })
-        : new Event('input', { bubbles: true, composed: true })
-      field.dispatchEvent(inputEvent)
-      field.dispatchEvent(new Event('change', { bubbles: true, composed: true }))
-      fieldsFilled += 1
-    } catch {
-      return failure('field-write-failed')
     }
   }
-  return { version: REGISTRATION_VERSION, ok: true, code: 'registration-filled', fieldsFilled }
+
+  let fieldsFilled = 0
+  for (const field of passwordFields) {
+    if (!writeInputValue(field, password, nativeValueSetter)) {
+      return failure('field-write-failed')
+    }
+    fieldsFilled += 1
+  }
+  return usernameFilled
+    ? { version: REGISTRATION_VERSION, ok: true, code: 'registration-filled', fieldsFilled, usernameFilled: true }
+    : { version: REGISTRATION_VERSION, ok: true, code: 'registration-filled', fieldsFilled }
 }
 
 type PendingRegistration = { token: string; origin: string }
-type RegistrationWorld = typeof globalThis & { __sesamePendingRegistrationV1?: PendingRegistration }
+type RegistrationWorld = typeof globalThis & {
+  __sesamePendingRegistrationV1?: PendingRegistration
+  __sesameSignupSubmitCleanupV1?: () => void
+}
 const PENDING_REGISTRATION_KEY = '__sesamePendingRegistrationV1'
+const SIGNUP_SUBMIT_CLEANUP_KEY = '__sesameSignupSubmitCleanupV1'
 
 function clearPendingRegistration(world: RegistrationWorld): void {
   try {
@@ -97,6 +207,7 @@ export function fillGeneratedRegistration(
   documentToken: string,
   password: string | null,
   phase: FillPhase = 'fill',
+  username?: string | null,
 ): RegistrationOutcome {
   if (typeof expectedOrigin !== 'string' || location.origin !== expectedOrigin) return failure('origin-mismatch')
   if (typeof documentToken !== 'string' || documentToken.length < 16 || documentToken.length > 128) {
@@ -123,20 +234,70 @@ export function fillGeneratedRegistration(
   const pending = world[PENDING_REGISTRATION_KEY]
   clearPendingRegistration(world)
   if (!pending || pending.token !== documentToken || pending.origin !== expectedOrigin) return failure('stale-document')
-  return fillRegistrationSurface(expectedOrigin, password ?? '')
+  return fillRegistrationSurface(expectedOrigin, password ?? '', username)
+}
+
+export function armSignupUsernameCapture(
+  expectedOrigin: string,
+  send?: (username: string) => void,
+): boolean {
+  if (typeof expectedOrigin !== 'string' || location.origin !== expectedOrigin) return false
+  const world = globalThis as RegistrationWorld
+  world[SIGNUP_SUBMIT_CLEANUP_KEY]?.()
+  const targetForm = visiblePasswordFields()[0]?.form ?? null
+
+  const cleanup = () => {
+    document.removeEventListener('submit', emit, true)
+    window.removeEventListener('pagehide', cleanup)
+    if (world[SIGNUP_SUBMIT_CLEANUP_KEY] === cleanup) {
+      world[SIGNUP_SUBMIT_CLEANUP_KEY] = undefined
+    }
+  }
+
+  const emit = (event: Event) => {
+    if (targetForm) {
+      if (event.target !== targetForm) return
+    } else if (!(event.target instanceof HTMLFormElement)
+      || !visiblePasswordFields().some((field) => (event.target as HTMLFormElement).contains(field))) {
+      return
+    }
+    if (location.origin !== expectedOrigin) return
+    const username = cleanOptionalUsername(captureSignupUsername())
+    if (!username) return
+    if (send) {
+      send(username)
+      return
+    }
+    if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+      void chrome.runtime.sendMessage({ type: 'sesame:signup-submitted', username }).catch(() => undefined)
+    }
+  }
+
+  world[SIGNUP_SUBMIT_CLEANUP_KEY] = cleanup
+  document.addEventListener('submit', emit, true)
+  window.addEventListener('pagehide', cleanup)
+  return true
 }
 
 export function captureSignupUsername(): string {
   if (inspectPasswordSurface() !== 'registration') return ''
   const passwordFields = visiblePasswordFields()
   if (passwordFields.length === 0) return ''
-  const owner = passwordFields[0].form ?? passwordFields[0].parentElement ?? passwordFields[0]
   const scan = collectInputs(document)
   if (scan.truncated) return ''
-  const usernameField = scan.inputs
-    .filter((field) => field.type !== 'password' && isVisibleInput(field, { rejectAriaHiddenAncestor: true, minimumSize: 1 }) && isUsernameField(field))
-    .find((field) => (field.form ?? field.parentElement ?? field) === owner)
-  return usernameField?.value ?? ''
+  const owner = registrationOwnerFor(passwordFields, scan.inputs)
+  if (!owner) return ''
+  const form = passwordFields[0].form
+  const candidates = scan.inputs.filter((field) => {
+    if (field.type.toLowerCase() === 'password' || field.disabled || field.readOnly) return false
+    if (!isVisibleInput(field, { rejectAriaHiddenAncestor: true, minimumSize: 1 })) return false
+    if (!isUsernameField(field)) return false
+    if (OTHER_RECIPIENT_HINT.test(fieldHints(field))) return false
+    if (CONFIRM_EMAIL_HINT.test(fieldHints(field))) return false
+    return form ? field.form === form : field.form === null && owner.contains(field)
+  })
+  const primary = candidates.find((field) => field.value.trim().length > 0) ?? candidates[0]
+  return primary?.value ?? ''
 }
 
 export interface SignupCapture {
@@ -195,6 +356,7 @@ export function normalizeRegistrationOutcome(value: unknown): RegistrationOutcom
     && Number.isInteger(value.fieldsFilled)
     && (value.fieldsFilled as number) >= 1
     && (value.fieldsFilled as number) <= 3
+    && (value.usernameFilled === undefined || typeof value.usernameFilled === 'boolean')
     && (value.maxLength === undefined || isPasswordLengthLimit(value.maxLength))) {
     const outcome: RegistrationOutcome = {
       version: REGISTRATION_VERSION,
@@ -202,6 +364,7 @@ export function normalizeRegistrationOutcome(value: unknown): RegistrationOutcom
       code: 'registration-filled',
       fieldsFilled: value.fieldsFilled as number,
     }
+    if (value.usernameFilled === true) outcome.usernameFilled = true
     if (value.maxLength !== undefined) outcome.maxLength = value.maxLength as number
     return outcome
   }
