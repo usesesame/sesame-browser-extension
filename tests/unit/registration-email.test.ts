@@ -104,6 +104,25 @@ describe('registration email and username fill', () => {
     expect((document.getElementById('email') as HTMLInputElement).value).toBe('')
   })
 
+  it('does not write a non-email handle into an email-only field while still filling the password', () => {
+    render(`
+      <form id="signup">
+        <input id="email" name="email" type="email" autocomplete="email" />
+        <input id="pw" name="password" type="password" autocomplete="new-password" />
+      </form>
+    `)
+
+    const outcome = fillRegistrationSurface(origin, password, 'casey.handle')
+    expect(outcome).toEqual({
+      version: 1,
+      ok: true,
+      code: 'registration-filled',
+      fieldsFilled: 1,
+    })
+    expect((document.getElementById('email') as HTMLInputElement).value).toBe('')
+    expect((document.getElementById('pw') as HTMLInputElement).value).toBe(password)
+  })
+
   it('still fills password fields on a password-only signup step when username is provided', () => {
     render(`
       <form id="step2">
@@ -296,7 +315,35 @@ describe('post-submit signup username capture without storage persistence', () =
     expect(armSpy).not.toHaveBeenCalled()
   })
 
-  it('never captures unsubmitted input on pagehide, cleans up after an empty submit, and skips invite fields', () => {
+  it('arms submit capture when desktop attached a username that the site field could not accept', async () => {
+    const storage = fakeSessionStorage()
+    const { browser } = fakePendingBrowser()
+    const armSpy = vi.fn(async () => {})
+    const generated = createGeneratedPasswords({
+      coordinator: {
+        changePasswordActivePage: vi.fn(),
+        createPasswordActivePage: vi.fn(async () => ({
+          ok: true as const,
+          tabId: 7,
+          origin,
+          handle,
+          fieldsFilled: 1,
+          usernameFilled: false,
+          usernameAttached: true,
+        })),
+      },
+      store: createPendingStore(storage.area),
+      browser,
+      tabOrigin: async () => origin,
+      captureUsername: async () => '',
+      armSignupUsernameCapture: armSpy,
+    })
+
+    await generated.create({ style: 'characters', size: 20 })
+    expect(armSpy).toHaveBeenCalledWith(7, origin)
+  })
+
+  it('never captures unsubmitted input on pagehide, keeps capture active across corrected submits, and skips invite fields', () => {
     render(`
       <form id="signup">
         <input id="invite" name="friend_email" type="email" placeholder="Invite a friend" />
@@ -311,18 +358,19 @@ describe('post-submit signup username capture without storage persistence', () =
     armSignupUsernameCapture(origin, (value) => captured.push(value))
     window.dispatchEvent(new Event('pagehide'))
     expect(captured).toEqual([])
-
-    ;(document.getElementById('email') as HTMLInputElement).value = ''
-    document.getElementById('signup')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-    expect(captured).toEqual([])
-
-    ;(document.getElementById('email') as HTMLInputElement).value = 'after-empty@example.test'
     document.getElementById('signup')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     expect(captured).toEqual([])
 
     armSignupUsernameCapture(origin, (value) => captured.push(value))
+    ;(document.getElementById('email') as HTMLInputElement).value = ''
     document.getElementById('signup')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-    expect(captured).toEqual(['after-empty@example.test'])
+    expect(captured).toEqual([])
+
+    ;(document.getElementById('email') as HTMLInputElement).value = 'first@example.test'
+    document.getElementById('signup')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    ;(document.getElementById('email') as HTMLInputElement).value = 'final@example.test'
+    document.getElementById('signup')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    expect(captured).toEqual(['first@example.test', 'final@example.test'])
   })
 
   it('ignores submits from unrelated forms on the page without disarming signup capture', () => {

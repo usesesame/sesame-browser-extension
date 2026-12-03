@@ -99,4 +99,14 @@ describe('login forms without English sign-in words', () => {
 
     expect(prepare()).toEqual({ ok: false, code: 'signup-or-password-change' })
   })
+
+  it('keeps form-owned email inputs out of formless password pairs', () => {
+    render(`
+      <section>
+        <form><input name="email" type="email"></form>
+        <div><input name="secret" type="password"></div>
+      </section>`)
+
+    expect(prepare()).toEqual({ ok: false, code: 'signup-or-password-change' })
+  })
 })

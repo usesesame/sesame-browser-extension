@@ -98,8 +98,7 @@ function registrationUsernameTargets(passwordFields: readonly HTMLInputElement[]
   }
 
   const nonEmail = candidates.filter((field) => !isEmailInput(field))
-  if (nonEmail.length > 0) return [nonEmail[0]]
-  return candidates.length === 1 ? [candidates[0]] : []
+  return nonEmail.length > 0 ? [nonEmail[0]] : []
 }
 
 function writeInputValue(
@@ -246,25 +245,22 @@ export function armSignupUsernameCapture(
   const world = globalThis as RegistrationWorld
   world[SIGNUP_SUBMIT_CLEANUP_KEY]?.()
   const targetForm = visiblePasswordFields()[0]?.form ?? null
-  let done = false
 
   const cleanup = () => {
     document.removeEventListener('submit', emit, true)
+    window.removeEventListener('pagehide', cleanup)
     if (world[SIGNUP_SUBMIT_CLEANUP_KEY] === cleanup) {
       world[SIGNUP_SUBMIT_CLEANUP_KEY] = undefined
     }
   }
 
   const emit = (event: Event) => {
-    if (done) return
     if (targetForm) {
       if (event.target !== targetForm) return
     } else if (!(event.target instanceof HTMLFormElement)
       || !visiblePasswordFields().some((field) => (event.target as HTMLFormElement).contains(field))) {
       return
     }
-    done = true
-    cleanup()
     if (location.origin !== expectedOrigin) return
     const username = cleanOptionalUsername(captureSignupUsername())
     if (!username) return
@@ -279,6 +275,7 @@ export function armSignupUsernameCapture(
 
   world[SIGNUP_SUBMIT_CLEANUP_KEY] = cleanup
   document.addEventListener('submit', emit, true)
+  window.addEventListener('pagehide', cleanup)
   return true
 }
 

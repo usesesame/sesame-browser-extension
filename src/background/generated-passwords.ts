@@ -81,7 +81,7 @@ export function createGeneratedPasswords(deps: GeneratedPasswordDeps) {
       const result = await deps.coordinator.createPasswordActivePage(style, undefined, expectedPage)
       if (result.ok) {
         await remember(result.tabId, result.origin, result.handle, 'new')
-        if (!result.usernameAttached) {
+        if (!result.usernameAttached || !result.usernameFilled) {
           await deps.armSignupUsernameCapture?.(result.tabId, result.origin).catch(() => undefined)
         }
       }

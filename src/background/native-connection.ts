@@ -123,9 +123,15 @@ async function probeCapabilitiesOnce(
   browser: Browser,
   options: { timeoutMs: number; signal?: AbortSignal },
 ): Promise<ConnectOnceResult | ConnectOnceFailure> {
+  const deadline = performance.now() + options.timeoutMs
   const result = await connectOnce(browser, makeRequest('capabilities', LOCKED_AND_SIGNUP_PROTOCOL_VERSION), options)
   if (!result.ok && result.code === 'capabilities-version-unsupported' && !options.signal?.aborted) {
-    return connectOnce(browser, makeRequest('capabilities', CAPABILITIES_PROTOCOL_VERSION), options)
+    const remainingMs = Math.floor(deadline - performance.now())
+    if (remainingMs <= 0) return { ok: false, code: 'native-timeout' }
+    return connectOnce(browser, makeRequest('capabilities', CAPABILITIES_PROTOCOL_VERSION), {
+      timeoutMs: remainingMs,
+      signal: options.signal,
+    })
   }
   return result
 }

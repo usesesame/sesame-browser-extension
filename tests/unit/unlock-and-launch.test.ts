@@ -114,6 +114,46 @@ describe('protocol v9 locked detection and fallback', () => {
     expect(requests.map((req) => `${req.type}:${req.version}`)).toEqual(['capabilities:9', 'capabilities:6'])
   })
 
+  it('bounds v6 capabilities fallback to the remaining probe timeout budget', async () => {
+    let now = 0
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const requests: Record<string, unknown>[] = []
+    const browser: Browser = {
+      runtime: {
+        getManifest: () => ({ version: '0.3.1' }),
+        getURL: (path) => path,
+        connectNative: () => {
+          const listeners: Array<(message: unknown) => void> = []
+          return {
+            name: 'app.usesesame.browser',
+            postMessage(message) {
+              const req = message as Record<string, unknown>
+              requests.push(req)
+              now += 150
+              queueMicrotask(() => {
+                listeners.forEach((listener) => listener({
+                  version: 9,
+                  type: 'error',
+                  requestId: req.requestId,
+                  message: 'Unsupported protocol version.',
+                }))
+              })
+            },
+            disconnect: () => {},
+            onMessage: { addListener: (cb) => { listeners.push(cb) }, removeListener: () => {} },
+            onDisconnect: { addListener: () => {}, removeListener: () => {} },
+          }
+        },
+      },
+      tabs: { query: async () => [] },
+      scripting: { executeScript: async () => [] },
+    }
+
+    const probe = await probeNativeHost(browser, { timeoutMs: 100, attempts: 1, budgetMs: 100 })
+    expect(probe).toMatchObject({ ok: false, code: 'native-timeout' })
+    expect(requests.map((req) => req.version)).toEqual([9])
+  })
+
   it('falls back from v9 to v8 create on a 0.6.0 desktop', async () => {
     const { browser, requests } = fakeBrowser([
       {

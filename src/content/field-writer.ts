@@ -98,8 +98,8 @@ export function fillLoginSurface(
   } else {
     let container = passwordField.parentElement
     while (container && container !== document.body && container !== document.documentElement) {
-      const contained = inputs.filter((field) => container!.contains(field))
-      const containedPasswords = contained.filter((field) => field.type.toLowerCase() === 'password')
+      const contained = inputs.filter((field) => !field.form && container!.contains(field))
+      const containedPasswords = inputs.filter((field) => field.type.toLowerCase() === 'password' && container!.contains(field))
       if (containedPasswords.length === 1 && contained.some((field) => usernameScore(field, passwordField) >= 0)) {
         associatedInputs = contained
         surface = container
