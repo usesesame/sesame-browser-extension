@@ -1,0 +1,34 @@
+title = "Sesame browser extension reviewed secret-scan exceptions"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Commit and SHA-256 pins of the desktop design tokens"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''scripts/design-tokens\.mjs$''']
+regexes = ['''^[0-9a-f]{40}$''', '''^[0-9a-f]{64}$''']
+
+[[allowlists]]
+description = "Fictional generated passwords in unit tests"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''tests/unit/[^/]+\.test\.ts$''']
+regexes = ['''^fictional-[a-z0-9-]+$''']
+
+[[allowlists]]
+description = "Public Chromium extension identity key"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''manifests/(chrome|edge)\.json$''']
+regexes = ['''"key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A''']
+
+[[allowlists]]
+description = "Internal isolated-world DOM property, not a credential"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''src/content/field-writer\.ts$''']
+regexes = ['''__sesamePendingFillV1''']

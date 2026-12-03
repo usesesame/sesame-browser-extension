@@ -253,6 +253,20 @@ test('the CI workflow checks out without credentials and runs the command a cont
   assert.match(read('CONTRIBUTING.md'), /Run `npm run verify` before you ask for review/, 'CONTRIBUTING.md does not tell contributors to run npm run verify')
 })
 
+test('CI scans the whole history for secrets with the pinned scanner and the reviewed exceptions', () => {
+  const secrets = jobBlock(read('.github', 'workflows', 'ci.yml'), 'secrets')
+  assert.match(secrets, /actions\/checkout@[0-9a-f]{40} # [^\n]+\n\s+with:\n\s+fetch-depth: 0\n\s+persist-credentials: false\n/, 'the scan needs every commit and no token')
+  assert.match(secrets, /run: go run github\.com\/zricethezav\/gitleaks\/v8@v8\.30\.1 git --redact --verbose \.$/m)
+  assert.doesNotMatch(secrets, /continue-on-error|--exit-code|--no-git|--log-opts/, 'a finding must fail the job')
+  const config = read('.gitleaks.toml')
+  assert.match(config, /\[extend\]\nuseDefault = true\n/, 'the reviewed exceptions extend the default rules')
+  assert.doesNotMatch(config, /disabledRules|\[\[rules\]\]/, 'the exceptions narrow findings and never drop a rule')
+  for (const block of config.split('[[allowlists]]').slice(1)) {
+    assert.match(block, /^paths = \[/m, 'every exception names the files it covers')
+    assert.match(block, /^condition = "AND"$/m, 'every exception needs both its path and its pattern')
+  }
+})
+
 test('a release tag needs a commit on main whose CI check passed, and only the package job can ask', () => {
   const workflow = read('.github', 'workflows', 'release.yml')
   const packaging = jobBlock(workflow, 'package')
