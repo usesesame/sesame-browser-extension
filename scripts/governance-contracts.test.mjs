@@ -143,6 +143,19 @@ test('only the publish job can write to the repository and it publishes checked 
   assert.match(publish, /gh release create "\$TAG" --repo "\$GITHUB_REPOSITORY" --verify-tag --draft --prerelease/, 'the release waits as a draft pre-release for a person to check and publish it')
 })
 
+test('the package job audits the dependencies of what it built before anything leaves the job', () => {
+  const packaging = jobBlock(read('.github', 'workflows', 'release.yml'), 'package')
+  const built = packaging.indexOf('run: npm run release:check')
+  const audit = packaging.indexOf('run: node scripts/audit-dependencies.mjs')
+  assert.ok(built >= 0 && audit > built, 'the audit reads the shipped-package records that the release build writes')
+  for (const later of ['id: record', 'actions/upload-artifact@']) {
+    const index = packaging.indexOf(later)
+    assert.ok(index > audit, `the audit must run before ${later}`)
+  }
+  assert.doesNotMatch(packaging.slice(packaging.lastIndexOf('\n      - ', audit), packaging.indexOf('\n      - ', audit + 1)), /continue-on-error|if:/, 'the audit step always runs and always stops the job')
+  assert.match(read('package.json'), /"verify": "npm run ci && node scripts\/audit-dependencies\.mjs"/, 'CI runs the same audit script')
+})
+
 test('store releases require the desktop main contract before packaging', () => {
   const workflow = read('.github', 'workflows', 'release.yml')
   const compatibility = workflow.indexOf('run: npm run compat:host')

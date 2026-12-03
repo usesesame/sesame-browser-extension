@@ -81,6 +81,9 @@ jobs:
       - name: Run the release gate and build the store packages
         run: npm run release:check
 
+      - name: Stop on an unreviewed dependency advisory
+        run: node scripts/audit-dependencies.mjs
+
       - id: record
         name: Record the package record digest for the attestation job
         run: echo "sha256=$(sha256sum store-packages/store-release.json | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
