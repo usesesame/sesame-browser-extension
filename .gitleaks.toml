@@ -7,8 +7,9 @@ useDefault = true
 description = "Commit and SHA-256 pins of the desktop design tokens"
 targetRules = ["generic-api-key"]
 condition = "AND"
+regexTarget = "match"
 paths = ['''scripts/design-tokens\.mjs$''']
-regexes = ['''^[0-9a-f]{40}$''', '''^[0-9a-f]{64}$''']
+regexes = ['''^DESKTOP_TOKENS_COMMIT = '[0-9a-f]{40}'$''', '''^DESKTOP_TOKENS_SHA256 = '[0-9a-f]{64}'$''']
 
 [[allowlists]]
 description = "Fictional generated passwords in unit tests"
@@ -21,14 +22,12 @@ regexes = ['''^fictional-[a-z0-9-]+$''']
 description = "Public Chromium extension identity key"
 targetRules = ["generic-api-key"]
 condition = "AND"
-regexTarget = "line"
 paths = ['''manifests/(chrome|edge)\.json$''']
-regexes = ['''"key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A''']
+regexes = ['''^MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA29RvdjiY26Hz1Z0euPXPgT7Di\/uM1pUDG6I3s3V\/TbvJSzAmAGHDIj1Y49C0rwsfJ5d78M0zEb7shE\/N49HzOTONjruyphVgtig8bjxJqcpTWRUZrGfSXL\/Eg\+WxlKufn8sq04x8WjRUO50NBtd0Sl\+tYHVQnInmNZZPcoci4a\/Ll0TMMEggcFY0iuAOiDZnP5Zc\/xCnBfK\/wRCtYp6HQLtjySmOs0UdteDvoXyTo3sgSUz2dOqufKPr0Jgb\/y8LPATRbDwyeUQES0sPyXOduNMGISiK9EnZwZH3qb7DgkLBjGwwR86nbH7wDoSzkcvjqzb1PbQhvNABclqr7JdXTQIDAQAB$''']
 
 [[allowlists]]
 description = "Internal isolated-world DOM property, not a credential"
 targetRules = ["generic-api-key"]
 condition = "AND"
-regexTarget = "line"
 paths = ['''src/content/field-writer\.ts$''']
-regexes = ['''__sesamePendingFillV1''']
+regexes = ['''^__sesamePendingFillV1$''']
