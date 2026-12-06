@@ -143,6 +143,19 @@ test('only the publish job can write to the repository and it publishes checked 
   assert.match(publish, /gh release create "\$TAG" --repo "\$GITHUB_REPOSITORY" --verify-tag --draft --prerelease/, 'the release waits as a draft pre-release for a person to check and publish it')
 })
 
+test('the package job audits the dependencies of what it built before anything leaves the job', () => {
+  const packaging = jobBlock(read('.github', 'workflows', 'release.yml'), 'package')
+  const built = packaging.indexOf('run: npm run release:check')
+  const audit = packaging.indexOf('run: node scripts/audit-dependencies.mjs')
+  assert.ok(built >= 0 && audit > built, 'the audit reads the shipped-package records that the release build writes')
+  for (const later of ['id: record', 'actions/upload-artifact@']) {
+    const index = packaging.indexOf(later)
+    assert.ok(index > audit, `the audit must run before ${later}`)
+  }
+  assert.doesNotMatch(packaging.slice(packaging.lastIndexOf('\n      - ', audit), packaging.indexOf('\n      - ', audit + 1)), /continue-on-error|if:/, 'the audit step always runs and always stops the job')
+  assert.match(read('package.json'), /"verify": "npm run ci && node scripts\/audit-dependencies\.mjs"/, 'CI runs the same audit script')
+})
+
 test('store releases require the desktop main contract before packaging', () => {
   const workflow = read('.github', 'workflows', 'release.yml')
   const compatibility = workflow.indexOf('run: npm run compat:host')
@@ -238,6 +251,26 @@ test('the CI workflow checks out without credentials and runs the command a cont
   assert.ok(scripts.ci.indexOf('npm run test:packaged') > scripts.ci.indexOf('npm run release:check'), 'the packaged extension is tested after the store packages are built')
   assert.ok(scripts.ci.indexOf('npm run test:packaged') < scripts.ci.indexOf('npm run test:browser'), 'npm run ci runs the packaged extension test')
   assert.match(read('CONTRIBUTING.md'), /Run `npm run verify` before you ask for review/, 'CONTRIBUTING.md does not tell contributors to run npm run verify')
+})
+
+test('CI scans the whole history for secrets with the pinned scanner and the reviewed exceptions', () => {
+  const secrets = jobBlock(read('.github', 'workflows', 'ci.yml'), 'secrets')
+  assert.match(secrets, /actions\/checkout@[0-9a-f]{40} # [^\n]+\n\s+with:\n\s+fetch-depth: 0\n\s+persist-credentials: false\n/, 'the scan needs every commit and no token')
+  assert.match(secrets, /run: go run github\.com\/zricethezav\/gitleaks\/v8@v8\.30\.1 git --redact --verbose --log-opts="--all --full-history -m" \.$/m, 'the scan reads every branch and the diffs of merge commits')
+  assert.doesNotMatch(secrets, /continue-on-error|--exit-code|--no-git/, 'a finding must fail the job')
+  for (const block of read('.gitleaks.toml').split('[[allowlists]]').slice(1)) {
+    assert.doesNotMatch(block, /^regexTarget = "line"$/m, 'a line exception would also hide another secret on that line')
+    for (const pattern of block.match(/^regexes = \[(.*)\]$/m)[1].split(/,\s*/)) {
+      assert.match(pattern, /^'''\^.*\$'''$/, 'an exception matches the whole reviewed value, not part of it')
+    }
+  }
+  const config = read('.gitleaks.toml')
+  assert.match(config, /\[extend\]\nuseDefault = true\n/, 'the reviewed exceptions extend the default rules')
+  assert.doesNotMatch(config, /disabledRules|\[\[rules\]\]/, 'the exceptions narrow findings and never drop a rule')
+  for (const block of config.split('[[allowlists]]').slice(1)) {
+    assert.match(block, /^paths = \[/m, 'every exception names the files it covers')
+    assert.match(block, /^condition = "AND"$/m, 'every exception needs both its path and its pattern')
+  }
 })
 
 test('a release tag needs a commit on main whose CI check passed, and only the package job can ask', () => {
