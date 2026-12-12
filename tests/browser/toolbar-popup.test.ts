@@ -322,6 +322,33 @@ async function restoreNativeHost(): Promise<void> {
   })
 }
 
+async function onlyTabAt(page: Page): Promise<number> {
+  let tabIds: number[] = []
+  await expect.poll(
+    async () => {
+      tabIds = await worker.evaluate(async (expected) => {
+        const tabs = await chrome.tabs.query({})
+        return tabs.flatMap((candidate) => (candidate.url === expected && candidate.id !== undefined ? [candidate.id] : []))
+      }, page.url())
+      return tabIds.length
+    },
+    { timeout: 10000 },
+  ).toBe(1)
+  return tabIds[0]
+}
+
+async function sendFromPage(page: Page, type: string): Promise<unknown> {
+  const tabId = await onlyTabAt(page)
+  return worker.evaluate(async ({ target, messageType }) => {
+    const [injection] = await chrome.scripting.executeScript({
+      target: { tabId: target },
+      func: (sent: string) => chrome.runtime.sendMessage({ type: sent }),
+      args: [messageType],
+    })
+    return injection?.result
+  }, { target: tabId, messageType: type })
+}
+
 async function openFixture(path: string): Promise<Page> {
   const page = await context.newPage()
   await page.goto(`${origin}${path}`)
@@ -528,15 +555,24 @@ describe('toolbar popup lifecycle', () => {
   }, 40000)
 })
 
-describe('card suggestions setting', () => {
-  async function sendCardFill(): Promise<{ ok: boolean; code?: string }> {
-    const extensionPage = await context.newPage()
+describe('fill requests from a page', () => {
+  it('refuses a fill that a page asks for after another tab became active', async () => {
+    const asking = await openFixture('/login')
+    const other = await openFixture('/identity')
     try {
-      await extensionPage.goto(`chrome-extension://${extensionId}/options.html`)
-      return await extensionPage.evaluate(() => chrome.runtime.sendMessage({ type: 'sesame:autofill-card' }))
+      expect(await sendFromPage(asking, 'sesame:autofill')).toEqual({ state: 'unavailable', code: 'page-changed' })
+      expect(await sendFromPage(asking, 'sesame:autofill-identity')).toEqual({ ok: false, code: 'page-changed' })
+      expect(await sendFromPage(asking, 'sesame:autofill-one-time-code')).toEqual({ ok: false, code: 'page-changed' })
     } finally {
-      await extensionPage.close()
+      await other.close()
+      await asking.close()
     }
+  }, 30000)
+})
+
+describe('card suggestions setting', () => {
+  async function sendCardFill(page: Page): Promise<{ ok: boolean; code?: string }> {
+    return sendFromPage(page, 'sesame:autofill-card') as Promise<{ ok: boolean; code?: string }>
   }
 
   async function setCardSuggestions(enabled: boolean): Promise<void> {
@@ -551,7 +587,7 @@ describe('card suggestions setting', () => {
     const page = await openFixture('/login')
     await setCardSuggestions(false)
     try {
-      expect(await sendCardFill()).toEqual({ ok: false, code: 'card-suggestions-disabled' })
+      expect(await sendCardFill(page)).toEqual({ ok: false, code: 'card-suggestions-disabled' })
     } finally {
       await worker.evaluate(async () => { await chrome.storage.local.remove('inlineSettingsV1') })
       await page.close()
@@ -562,9 +598,7 @@ describe('card suggestions setting', () => {
     const page = await openFixture('/login')
     await setCardSuggestions(true)
     try {
-      const result = await sendCardFill()
-      expect(result.ok).toBe(false)
-      expect(result.code).not.toBe('card-suggestions-disabled')
+      expect(await sendCardFill(page)).toEqual({ ok: false, code: 'no-fields' })
     } finally {
       await worker.evaluate(async () => { await chrome.storage.local.remove('inlineSettingsV1') })
       await page.close()

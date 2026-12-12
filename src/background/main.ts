@@ -15,11 +15,12 @@ import {
   armSignupUsernameCaptureInPage,
   captureSignupUsernameInPage,
   createGeneratedPasswords,
-  createPasswordSenderPage,
   safePasswordStyle,
 } from './generated-passwords'
 import type { FillContext } from './fill-state'
 import { createMissedResultNotice } from './missed-result'
+import { contentFillFailure, contentFillHandlers, isContentFillType, routeContentFill } from './content-fill'
+import { contentSenderPage } from './tab-context'
 
 const coordinator = createCoordinator(chromeBrowser)
 const saveSession = createSaveSessionController()
@@ -333,62 +334,26 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch(() => sendResponse({ state: 'unavailable', code: 'page-check-failed' }))
     return true
   }
-  if (message?.type === 'sesame:autofill') {
-    coordinator.fillActivePage().then((result) => {
-      cachedConnection = undefined
-      recordLastFillResult(result)
-      sendResponse(publicFillResult(result))
-    }).catch(() => {
-      cachedConnection = undefined
-      sendResponse({
-        state: 'unavailable',
-        code: 'fill-failed',
-      })
-    })
-    return true
-  }
-  if (message?.type === 'sesame:autofill-identity') {
-    coordinator.fillIdentityActivePage().then((result) => {
+  if (isContentFillType(message?.type)) {
+    routeContentFill(message.type, sender, fromExtensionPage, contentFillHandlers({
+      coordinator,
+      cardSuggestionsEnabled: async () => (await loadInlineSettings()).cardSuggestionsEnabled === true,
+      loginFinished: (result) => {
+        recordLastFillResult(result)
+        return publicFillResult(result)
+      },
+    })).then((result) => {
       cachedConnection = undefined
       sendResponse(result)
     }).catch(() => {
       cachedConnection = undefined
-      sendResponse({
-        ok: false,
-        code: 'fill-failed',
-      })
-    })
-    return true
-  }
-  if (message?.type === 'sesame:autofill-card') {
-    fillCardWhenEnabled().then((result) => {
-      cachedConnection = undefined
-      sendResponse(result)
-    }).catch(() => {
-      cachedConnection = undefined
-      sendResponse({
-        ok: false,
-        code: 'fill-failed',
-      })
-    })
-    return true
-  }
-  if (message?.type === 'sesame:autofill-one-time-code') {
-    coordinator.fillOneTimeCodeActivePage().then((result) => {
-      cachedConnection = undefined
-      sendResponse(result)
-    }).catch(() => {
-      cachedConnection = undefined
-      sendResponse({
-        ok: false,
-        code: 'fill-failed',
-      })
+      sendResponse(contentFillFailure(message.type, 'fill-failed'))
     })
     return true
   }
   if (message?.type === 'sesame:create-password') {
     const style = safePasswordStyle(message)
-    const page = fromExtensionPage ? null : createPasswordSenderPage(sender)
+    const page = fromExtensionPage ? null : contentSenderPage(sender)
     if (!page || !style) {
       sendResponse({ ok: false, code: 'invalid-request' })
       return false

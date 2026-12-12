@@ -25,7 +25,7 @@ import {
   type OneTimeCodeInspection,
   type OneTimeCodeKind,
 } from '../content/one-time-code'
-import { isSameActivePage, tabFillContext, type PageTab } from './tab-context'
+import { isSameActivePage, tabFillContext, type ExpectedPage, type PageTab } from './tab-context'
 import {
   CARD_FIELD_KEYS,
   fitPasswordStyle,
@@ -44,15 +44,15 @@ export interface Coordinator {
   checkConnection(): Promise<ConnectionState>
   inspectActivePage(): Promise<PageCheckResult>
   inspectActivePageSurfaces(options: { cards: boolean; checkTimeoutMs?: number }): Promise<PageSurfacesResult>
-  fillActivePage(signal?: AbortSignal): Promise<FillContext>
+  fillActivePage(signal?: AbortSignal, expectedPage?: ExpectedPage): Promise<FillContext>
   changePasswordActivePage(style: PasswordStyle, signal?: AbortSignal): Promise<ChangePasswordResult>
   createPasswordActivePage(style: PasswordStyle, signal?: AbortSignal, expectedPage?: ExpectedPage): Promise<CreatePasswordResult>
   inspectIdentityActivePage(): Promise<IdentityPageCheckResult>
-  fillIdentityActivePage(signal?: AbortSignal): Promise<IdentityFillResult>
+  fillIdentityActivePage(signal?: AbortSignal, expectedPage?: ExpectedPage): Promise<IdentityFillResult>
   inspectCardActivePage(): Promise<CardPageCheckResult>
-  fillCardActivePage(signal?: AbortSignal): Promise<CardFillResult>
+  fillCardActivePage(signal?: AbortSignal, expectedPage?: ExpectedPage): Promise<CardFillResult>
   inspectOneTimeCodeActivePage(): Promise<OneTimeCodePageCheckResult>
-  fillOneTimeCodeActivePage(signal?: AbortSignal): Promise<OneTimeCodeFillResult>
+  fillOneTimeCodeActivePage(signal?: AbortSignal, expectedPage?: ExpectedPage): Promise<OneTimeCodeFillResult>
   cancelActive(tabId?: number): void
 }
 
@@ -69,11 +69,6 @@ export type IdentityFillResult =
 export type ChangePasswordResult =
   | { ok: true; tabId: number; origin: string; handle: string; currentFilled: number; newFilled: number }
   | { ok: false; code: string; lookalike?: string }
-
-export interface ExpectedPage {
-  tabId: number
-  origin: string
-}
 
 export type CreatePasswordResult =
   | { ok: true; tabId: number; origin: string; handle: string; fieldsFilled: number; usernameFilled: boolean; usernameAttached: boolean }
@@ -288,12 +283,12 @@ export function createCoordinator(browser: Browser): Coordinator {
       return { state: 'checked', purpose, login, identity, card, oneTimeCode }
     },
 
-    async fillActivePage(externalSignal): Promise<FillContext> {
+    async fillActivePage(externalSignal, expectedPage): Promise<FillContext> {
       return withFillGuard(activeOperations, externalSignal, {
         cancelled: () => update({ type: 'cancelled', code: 'cancelled' }),
         busy: () => update({ type: 'failed', code: 'fill-in-progress' }),
         restricted: (aborted) => update({ type: 'failed', code: aborted ? 'cancelled' : 'page-restricted' }),
-      }, (operation) => runFill(browser, operation, update))
+      }, (operation) => runFill(browser, { ...operation, expectedPage }, update))
     },
 
     async changePasswordActivePage(style, externalSignal): Promise<ChangePasswordResult> {
@@ -356,12 +351,12 @@ export function createCoordinator(browser: Browser): Coordinator {
       }
     },
 
-    async fillIdentityActivePage(externalSignal): Promise<IdentityFillResult> {
+    async fillIdentityActivePage(externalSignal, expectedPage): Promise<IdentityFillResult> {
       return withFillGuard(activeOperations, externalSignal, {
         cancelled: () => ({ ok: false, code: 'cancelled' }),
         busy: () => ({ ok: false, code: 'fill-in-progress' }),
         restricted: (aborted) => ({ ok: false, code: aborted ? 'cancelled' : 'page-restricted' }),
-      }, (operation) => runIdentityFill(browser, operation))
+      }, (operation) => runIdentityFill(browser, { ...operation, expectedPage }))
     },
 
     async inspectCardActivePage(): Promise<CardPageCheckResult> {
@@ -376,12 +371,12 @@ export function createCoordinator(browser: Browser): Coordinator {
       } catch { return { state: 'unavailable', code: 'page-restricted' } }
     },
 
-    async fillCardActivePage(externalSignal): Promise<CardFillResult> {
+    async fillCardActivePage(externalSignal, expectedPage): Promise<CardFillResult> {
       return withFillGuard(activeOperations, externalSignal, {
         cancelled: () => ({ ok: false, code: 'cancelled' }),
         busy: () => ({ ok: false, code: 'fill-in-progress' }),
         restricted: (aborted) => ({ ok: false, code: aborted ? 'cancelled' : 'page-restricted' }),
-      }, (operation) => runCardFill(browser, operation))
+      }, (operation) => runCardFill(browser, { ...operation, expectedPage }))
     },
 
     async inspectOneTimeCodeActivePage(): Promise<OneTimeCodePageCheckResult> {
@@ -397,13 +392,13 @@ export function createCoordinator(browser: Browser): Coordinator {
       }
     },
 
-    async fillOneTimeCodeActivePage(externalSignal): Promise<OneTimeCodeFillResult> {
+    async fillOneTimeCodeActivePage(externalSignal, expectedPage): Promise<OneTimeCodeFillResult> {
       return withFillGuard<OneTimeCodeFillResult>(activeOperations, externalSignal, {
         cancelled: () => ({ ok: false, code: 'cancelled' }),
         busy: () => ({ ok: false, code: 'fill-in-progress' }),
         restricted: (aborted) => ({ ok: false, code: aborted ? 'cancelled' : 'page-restricted' }),
       }, async (operation) => {
-        const result = await runSurfaceFill(browser, operation, oneTimeCodeSurface())
+        const result = await runSurfaceFill(browser, { ...operation, expectedPage }, oneTimeCodeSurface())
         return result.ok
           ? { ok: true, remainingSeconds: result.approved.remainingSeconds }
           : { ok: false, code: result.code }
