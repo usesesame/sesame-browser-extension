@@ -322,18 +322,31 @@ async function restoreNativeHost(): Promise<void> {
   })
 }
 
+async function onlyTabAt(page: Page): Promise<number> {
+  let tabIds: number[] = []
+  await expect.poll(
+    async () => {
+      tabIds = await worker.evaluate(async (expected) => {
+        const tabs = await chrome.tabs.query({})
+        return tabs.flatMap((candidate) => (candidate.url === expected && candidate.id !== undefined ? [candidate.id] : []))
+      }, page.url())
+      return tabIds.length
+    },
+    { timeout: 10000 },
+  ).toBe(1)
+  return tabIds[0]
+}
+
 async function sendFromPage(page: Page, type: string): Promise<unknown> {
-  return worker.evaluate(async ({ expected, messageType }) => {
-    const tabs = await chrome.tabs.query({})
-    const tab = tabs.find((candidate) => candidate.url === expected)
-    if (!tab?.id) throw new Error(`no tab at ${expected}`)
+  const tabId = await onlyTabAt(page)
+  return worker.evaluate(async ({ target, messageType }) => {
     const [injection] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
+      target: { tabId: target },
       func: (sent: string) => chrome.runtime.sendMessage({ type: sent }),
       args: [messageType],
     })
     return injection?.result
-  }, { expected: page.url(), messageType: type })
+  }, { target: tabId, messageType: type })
 }
 
 async function openFixture(path: string): Promise<Page> {
