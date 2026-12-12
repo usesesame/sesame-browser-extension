@@ -38,3 +38,26 @@ export function isSameActivePage(expected: Extract<TabFillContext, { ok: true }>
     && current.windowId === expected.windowId
     && current.origin === expected.origin
 }
+
+export interface ExpectedPage {
+  tabId: number
+  origin: string
+}
+
+export interface ContentSender {
+  url?: string
+  frameId?: number
+  tab?: { id?: number; active?: boolean }
+}
+
+export function contentSenderPage(sender: ContentSender): ExpectedPage | null {
+  const tabId = sender.tab?.id
+  if (sender.frameId !== 0 || sender.tab?.active !== true || typeof tabId !== 'number' || !Number.isInteger(tabId)) return null
+  let origin: string | null = null
+  try {
+    origin = typeof sender.url === 'string' ? normalizeFillOrigin(new URL(sender.url).origin) : null
+  } catch {
+    origin = null
+  }
+  return origin ? { tabId, origin } : null
+}

@@ -7,7 +7,8 @@ import { createPendingStore, pendingKey, PENDING_TTL_MS, safePendingEntry, type 
 const native = vi.hoisted(() => ({ requestPending: vi.fn() }))
 vi.mock('../../src/background/native-connection', () => ({ requestPending: native.requestPending }))
 
-import { captureSignupUsernameInPage, createGeneratedPasswords, createPasswordSenderPage, safePasswordStyle } from '../../src/background/generated-passwords'
+import { captureSignupUsernameInPage, createGeneratedPasswords, safePasswordStyle } from '../../src/background/generated-passwords'
+import { contentSenderPage } from '../../src/background/tab-context'
 
 const HANDLE = 'fictional-handle-for-examples-only-AAAAAAAA'
 const NEWER_HANDLE = 'fictional-handle-for-examples-only-BBBBBBBB'
@@ -264,13 +265,13 @@ describe('generated password flow', () => {
 
   it('takes a sign-up request only from the top frame of the active tab', () => {
     const top = { url: `${ORIGIN}/join`, frameId: 0, tab: { id: 7, active: true } }
-    expect(createPasswordSenderPage(top)).toEqual({ tabId: 7, origin: ORIGIN })
-    expect(createPasswordSenderPage({ ...top, frameId: 2 })).toBeNull()
-    expect(createPasswordSenderPage({ ...top, tab: { id: 7, active: false } })).toBeNull()
-    expect(createPasswordSenderPage({ ...top, tab: { active: true } })).toBeNull()
-    expect(createPasswordSenderPage({ frameId: 0, tab: { id: 7, active: true } })).toBeNull()
-    expect(createPasswordSenderPage({ ...top, url: 'http://example.com/join' })).toBeNull()
-    expect(createPasswordSenderPage({ ...top, url: 'not a url' })).toBeNull()
+    expect(contentSenderPage(top)).toEqual({ tabId: 7, origin: ORIGIN })
+    expect(contentSenderPage({ ...top, frameId: 2 })).toBeNull()
+    expect(contentSenderPage({ ...top, tab: { id: 7, active: false } })).toBeNull()
+    expect(contentSenderPage({ ...top, tab: { active: true } })).toBeNull()
+    expect(contentSenderPage({ frameId: 0, tab: { id: 7, active: true } })).toBeNull()
+    expect(contentSenderPage({ ...top, url: 'http://example.com/join' })).toBeNull()
+    expect(contentSenderPage({ ...top, url: 'not a url' })).toBeNull()
   })
 
   it('accepts only supported password styles', () => {
