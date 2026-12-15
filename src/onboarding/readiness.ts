@@ -44,7 +44,7 @@ export function onboardingView(permission: PermissionState, desktop: DesktopStat
   if (desktop.status === 'ready' && permissionGranted) {
     return {
       headline: 'Sesame is ready',
-      lead: 'Click a sign-in field on any HTTPS site and choose the Sesame control. You approve each fill in the desktop app and press Sign in yourself.',
+      lead: 'Choose Fill with Sesame and approve in the desktop app. You sign in yourself.',
       ready: true,
       connection: null,
       showPermissionStep: false,
@@ -94,7 +94,7 @@ export function setupSteps(permission: PermissionState, desktop: DesktopState): 
       title: 'Allow website access',
       detail: allowed || !connected
         ? ''
-        : 'Lets the fill control appear next to sign-in fields. Without it, the popup and the keyboard shortcuts still work.',
+        : 'Show Sesame on all HTTPS sites. If you skip this, the popup and the keyboard shortcuts still work.',
       state: allowed ? 'done' : connected ? 'current' : 'waiting',
     },
   ]
@@ -104,5 +104,5 @@ function desktopStepDetail(desktop: DesktopState): string {
   if (desktop.status === 'checking') return 'Looking for the desktop app.'
   if (desktop.status === 'ready') return ''
   const connection = presentConnection(desktop.code)
-  return connection.action === 'install' ? `Download and install Sesame, then open it once. ${SANDBOXED_BROWSER_NOTE}` : connection.message
+  return connection.action === 'install' ? `Download and install Sesame, then open it once. ${SANDBOXED_BROWSER_NOTE}` : connection.message || connection.title
 }

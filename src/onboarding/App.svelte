@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
   import { dismissOnboarding, GLOBAL_HTTPS_PATTERN } from '../permissions/inline-access'
   import { CONNECTION_RESPONSE_TIMEOUT_MS, DESKTOP_RELEASES_URL } from '../protocol/connection-presentation'
+  import Shortcuts from '../shared/Shortcuts.svelte'
   import { SESAME_LINKS } from '../shared/links'
   import { desktopStateFromResponse, onboardingView, setupSteps, type DesktopState, type PermissionState } from './readiness'
   import Icon from '../shared/Icon.svelte'
@@ -56,7 +57,7 @@
     await checkDesktop(true)
     status = desktop.status === 'ready'
       ? 'Sesame is connected.'
-      : 'Sesame is still not connected. Install or open the desktop app, then check again.'
+      : 'Sesame is still not connected.'
   }
 
   async function openDesktop() {
@@ -69,10 +70,10 @@
         CONNECTION_RESPONSE_TIMEOUT_MS,
       )
       status = result?.state === 'opened'
-        ? 'Sesame is opening. Unlock it, then check again.'
-        : 'Sesame could not be opened. Start the desktop app once, then check again.'
+        ? 'Unlock Sesame, then check again.'
+        : 'Open Sesame from your desktop.'
     } catch {
-      status = 'Sesame could not be opened. Start the desktop app once, then check again.'
+      status = 'Open Sesame from your desktop.'
     } finally {
       opening = false
     }
@@ -85,7 +86,7 @@
     try {
       const granted = await chrome.permissions.request({ origins: [GLOBAL_HTTPS_PATTERN] })
       if (!granted) {
-        status = 'Website access was not granted. You can enable it later from the Sesame popup.'
+        status = 'Website access was not granted.'
         return
       }
       permission = 'granted'
@@ -165,17 +166,20 @@
     </ol>
 
     {#if view.ready}
-      <p class="note">Sesame reads a new password only when you choose Save in the popup after filling the form.</p>
+      <p class="note">Sesame reads a new password only when you choose Save this login.</p>
       <div class="actions">
         <button class="primary" type="button" on:click={finish}>Close this tab</button>
       </div>
-      <p class="shortcut">Press <kbd>Alt+Shift+L</kbd> for a login or <kbd>Alt+Shift+F</kbd> for an identity on Windows and Linux, or <kbd>Command+Shift+L</kbd> for a login or <kbd>Command+Shift+I</kbd> for an identity on Mac.</p>
+      <details class="shortcut">
+        <summary>Keyboard shortcuts</summary>
+        <Shortcuts />
+      </details>
     {:else if view.showConnectionAction}
       <button class="quiet" type="button" on:click={finish}>Not now</button>
     {/if}
 
     {#if status}<p class="status" role="status">{status}</p>{/if}
-    <p class="help">Need help? <a href={SESAME_LINKS.support} target="_blank" rel="noopener noreferrer">Get support</a> or read the <a href={SESAME_LINKS.privacy} target="_blank" rel="noopener noreferrer">privacy policy</a>.</p>
+    <p class="help"><a href={SESAME_LINKS.support} target="_blank" rel="noopener noreferrer">Get support</a> <a href={SESAME_LINKS.privacy} target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
   </div>
 </main>
 
@@ -193,20 +197,20 @@
     width: 100%;
     max-width: 560px;
     margin: auto;
-    padding: 40px;
+    padding: var(--space-6);
     border: 0;
-    border-radius: var(--radius-xl);
-    background: var(--surface);
+    border-radius: var(--radius-2xl);
+    background: var(--helper-panel);
     box-shadow: var(--shadow-raised);
   }
   .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 26px; color: var(--text-2); font-weight: var(--weight-bold); }
   .logo { width: 30px; height: 30px; }
-  h1 { margin: 0; color: var(--text-heading); font-family: var(--font-display); font-variation-settings: var(--font-display-settings); font-size: var(--type-6); font-weight: var(--weight-regular); line-height: 1.18; }
+  h1 { margin: 0; color: var(--helper-heading); font-size: var(--type-6); font-weight: var(--weight-bold); letter-spacing: -.03em; line-height: 1.18; }
   .lead { margin: 14px 0 0; color: var(--text-muted); font-size: var(--type-3); line-height: 1.55; }
   .steps { display: grid; gap: var(--space-4); margin: 28px 0 0; padding: 0; list-style: none; }
   .steps li { display: flex; align-items: flex-start; gap: var(--space-3); transition: opacity .2s ease; }
   .steps li.waiting .marker, .steps li.waiting strong, .steps li.waiting p { opacity: .6; }
-  .steps strong { color: var(--text-heading); font-size: var(--type-3); font-weight: var(--weight-medium); }
+  .steps strong { color: var(--helper-heading); font-size: var(--type-3); font-weight: var(--weight-medium); }
   .steps p { margin: 1px 0 0; color: var(--text-muted); font-size: var(--type-2); line-height: 1.45; }
   .marker { display: grid; flex: none; width: 24px; height: 24px; place-items: center; border-radius: 50%; border: 1px solid var(--border-strong); color: var(--text-2); font-size: var(--type-1); font-weight: var(--weight-bold); transition: background-color .2s ease, color .2s ease; }
   .steps li.current .marker { border-color: var(--accent); color: var(--accent); }
@@ -230,21 +234,26 @@
   button:active, a.primary:active { transform: var(--control-press); }
   button:disabled:active { transform: none; }
   a.primary { text-decoration: none; }
-  .primary { color: var(--on-accent); background: var(--accent); box-shadow: var(--button-shadow); }
-  .primary:hover { background: var(--accent-hover); }
-  .primary:active { background: var(--accent-active); box-shadow: var(--button-shadow-pressed); }
-  .secondary { border-color: var(--button-secondary-border); color: var(--text-heading); background: var(--button-secondary-bg); box-shadow: var(--button-secondary-shadow); }
+  .primary { color: var(--helper-action-text); background: var(--helper-action); box-shadow: none; }
+  .primary:hover { background: var(--gold); }
+  .primary:active { background: var(--gold); box-shadow: var(--button-shadow-pressed); }
+  .secondary { border-color: var(--button-secondary-border); color: var(--helper-heading); background: var(--button-secondary-bg); box-shadow: var(--button-secondary-shadow); }
   .secondary:hover { background: var(--button-secondary-hover-bg); }
   button:disabled { cursor: wait; opacity: var(--control-disabled); }
   .note, .status, .shortcut { color: var(--text-muted); font-size: var(--type-2); line-height: 1.5; }
   .note { margin: 24px 0 0; }
   .quiet { margin-top: var(--space-5); border-color: transparent; padding: 0; min-height: 0; color: var(--text-muted); background: none; text-decoration: underline; }
   .actions .quiet { margin-top: 0; }
-  .quiet:hover { color: var(--text-heading); }
+  .quiet:hover { color: var(--helper-heading); }
   a.quiet { font-size: var(--type-2); font-weight: var(--control-weight); }
   .status { margin-top: 12px; }
-  .shortcut { margin-top: 16px; }
-  .help { margin: var(--space-5) 0 0; color: var(--text-muted); font-size: var(--type-2); }
-  .help a { color: var(--accent); font-weight: var(--weight-medium); }
-  kbd { border-radius: var(--radius-sm); padding: 2px 6px; background: var(--surface-inset); color: var(--text-2); font: var(--weight-medium) var(--type-1) var(--font-code); }
+  .shortcut { margin-top: var(--space-4); }
+  summary { cursor: pointer; }
+  .help { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: var(--space-5) 0 0; color: var(--text-muted); font-size: var(--type-2); }
+  .help a { color: var(--accent-link); font-weight: var(--weight-medium); }
+  @media (max-width: 600px) {
+    main { padding: var(--space-2); }
+    .card { padding: var(--space-4); }
+    h1 { font-size: var(--type-5); }
+  }
 </style>

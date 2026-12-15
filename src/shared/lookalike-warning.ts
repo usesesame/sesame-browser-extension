@@ -6,8 +6,8 @@ export const LOOKALIKE_RESULT_CODE = 'lookalike-domain'
 export function lookalikeWarning(host: unknown): string {
   const displayHost = displayHostName(host)
   return displayHost
-    ? `This page looks like ${displayHost}, a site you saved, but the address is different. Sesame did not fill anything. Check the address bar before you sign in.`
-    : 'This page looks like a site you saved, but the address is different. Sesame did not fill anything. Check the address bar before you sign in.'
+    ? `This may be a lookalike of ${displayHost}. Nothing was filled. Check the address bar.`
+    : 'This may be a lookalike of a site you saved. Nothing was filled. Check the address bar.'
 }
 
 export function lookalikeWarningForResult(result: unknown): string | null {

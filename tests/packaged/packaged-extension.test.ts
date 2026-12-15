@@ -40,9 +40,15 @@ async function openExtensionPage(name: string): Promise<{ page: Page; errors: st
   page.on('requestfailed', (request) => errors.push(describeMessage(name, `request failed: ${request.url()}`)))
   const response = await page.goto(`chrome-extension://${extensionId}/${name}.html`)
   expect(response?.ok(), `${name}.html loads from the packaged extension`).toBe(true)
-  await page.waitForLoadState('networkidle')
-  await expect.poll(async () => page.locator('#app').evaluate((node) => node.childElementCount), { timeout: 10000 }).toBeGreaterThan(0)
-  await page.waitForTimeout(500)
+  await page.locator('main').waitFor({ timeout: 10000 })
+  await page.evaluate(() => document.fonts.ready)
+  await page.keyboard.press('Tab')
+  const outline = await page.locator(':focus-visible').first().evaluate((element) => {
+    const style = getComputedStyle(element)
+    return { width: style.outlineWidth, style: style.outlineStyle, color: style.outlineColor }
+  }, undefined, { timeout: 2000 })
+  expect(outline).toMatchObject({ width: '2px', style: 'solid' })
+  expect(outline.color).not.toBe('rgba(0, 0, 0, 0)')
   return { page, errors }
 }
 
@@ -103,6 +109,25 @@ describe('the Chromium package that ships', () => {
     })
   })
 
+  it.each(['chrome', 'edge', 'firefox', 'chromium'])('checks the actual %s archive against its shipping manifest', (browser) => {
+    const { version } = readJson<{ version: string }>(join(root, 'package.json'))
+    const filename = `sesame-extension-${version}-${browser}.zip`
+    const zip = join(packagesDirectory, filename)
+    const record = readJson<PackageRecord>(join(packagesDirectory, 'store-release.json'))
+    const entry = record.packages.find((candidate) => candidate.browser === browser)
+    expect(entry).toMatchObject({
+      filename,
+      channel: browser === 'chromium' ? 'download' : 'store',
+      sha256: createHash('sha256').update(readFileSync(zip)).digest('hex'),
+    })
+    const source = browser === 'chromium' ? 'chrome' : browser
+    const expected = readJson<Record<string, unknown>>(join(root, 'manifests', `${source}.json`))
+    if (browser === 'chrome' || browser === 'edge') delete expected.key
+    const manifest = JSON.parse(execFileSync('unzip', ['-p', zip, 'manifest.json'], { encoding: 'utf8' }))
+    expect(manifest).toEqual(expected)
+    expect(manifest.version).toBe(version)
+  })
+
   it('starts the service worker from the unzipped package', () => {
     expect(worker.url()).toBe(`chrome-extension://${extensionId}/background.js`)
     expect(extensionId).toBe(expectedExtensionId)
@@ -122,17 +147,43 @@ describe('the Chromium package that ships', () => {
     expect(loaded.optional_host_permissions).toEqual(shipping.optional_host_permissions)
   })
 
-  it('opens the popup page without a console error', async () => {
-    const { page, errors } = await openExtensionPage('popup')
-    await page.close()
-    expect(errors).toEqual([])
-  })
-
-  it('opens the options page without a console error', async () => {
-    const { page, errors } = await openExtensionPage('options')
-    await page.close()
-    expect(errors).toEqual([])
-  })
+  it.each(['popup', 'options', 'onboarding'])('opens %s with working controls and protected help links', async (name) => {
+    const { page, errors } = await openExtensionPage(name)
+    try {
+      if (name === 'popup') {
+        await expect.poll(() => page.getByRole('button', { name: 'Check desktop connection and page again' }).isEnabled()).toBe(true)
+      } else if (name === 'options') {
+        await page.getByRole('button', { name: 'Check again' }).waitFor()
+        await page.getByRole('button', { name: 'Pair with desktop' }).waitFor()
+      } else {
+        await expect.poll(() => page.locator('h1').innerText()).not.toBe('Setting up Sesame')
+      }
+      const links = await page.getByRole('link').evaluateAll((anchors) => anchors.map((node) => {
+        const link = node as HTMLAnchorElement
+        return { href: link.href, target: link.target, rel: [...link.relList], label: link.innerText.trim() }
+      }))
+      for (const link of links) {
+        expect(link.target).toBe('_blank')
+        expect(link.rel).toEqual(expect.arrayContaining(['noopener', 'noreferrer']))
+        expect(link.label).not.toBe('')
+      }
+      const urls = links.map((link) => link.href)
+      expect(urls).toContain('https://usesesame.app/support')
+      expect(urls).toContain('https://usesesame.app/privacy')
+      if (name === 'options') {
+        expect(urls).toEqual(expect.arrayContaining([
+          'https://usesesame.app/', 'https://usesesame.app/security',
+          'https://github.com/usesesame/sesame-browser-extension',
+          'https://github.com/usesesame/sesame-browser-extension/issues',
+          `chrome-extension://${extensionId}/onboarding.html`,
+        ]))
+        expect(await page.getByRole('listitem').filter({ hasText: 'Report a bug' }).innerText()).toContain('Never post passwords')
+      }
+      expect(errors).toEqual([])
+    } finally {
+      await page.close()
+    }
+  }, 15000)
 
   it('logs no console error anywhere in the extension', () => {
     expect(consoleErrors).toEqual([])

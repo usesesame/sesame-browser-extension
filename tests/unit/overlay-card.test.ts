@@ -85,6 +85,8 @@ describe('the inline control on a payment field', () => {
       .find((candidate) => candidate.textContent === 'Fill card')!
     trustedClick(button)
     await vi.waitFor(() => expect(onFillCardRequest).toHaveBeenCalledTimes(1))
+    expect(button.hidden).toBe(true)
+    expect(roots[0].querySelector('[role="status"]')?.textContent).toBe('Filled one card field.')
     detach()
   })
 })
@@ -146,6 +148,7 @@ describe('the inline control on a one-time code field', () => {
       expect(roots.flatMap((root) => [...root.querySelectorAll('.status')]).map((node) => node.textContent))
         .toContain('Code filled. About 18 seconds remain.')
     })
+    expect(button.hidden).toBe(true)
     expect(visibleLabels(roots)).not.toContain('Copy password')
     detach()
   })

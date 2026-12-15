@@ -12,7 +12,10 @@ export type FillOutcome =
 
 export type FillPhase = 'prepare' | 'fill' | 'clear'
 type PendingFill = { token: string; origin: string; mode: 'username-only' | 'password' }
-type IsolatedWorld = typeof globalThis & { __sesamePendingFillV1?: PendingFill }
+type IsolatedWorld = typeof globalThis & {
+  __sesamePendingFillV1?: PendingFill
+  __sesameFocusingInput?: HTMLInputElement
+}
 type Candidate = { field: HTMLInputElement; explicit: boolean }
 type PasswordGroup = { owner: HTMLFormElement | HTMLInputElement; fields: HTMLInputElement[] }
 
@@ -315,17 +318,31 @@ function isUnsafeSurface(value: string): boolean {
   return /sign[\s_-]?up|register|create[\s_-]?(?:account|password)|new[\s_-]?pass|confirm|reset|forgot|change[\s_-]?pass|set[\s_-]?pass/.test(value)
 }
 
-export function setValue(
-  field: HTMLInputElement,
-  value: string,
-  nativeValueSetter: (this: HTMLInputElement, value: string) => void,
-): boolean {
+export function isFillFocus(field: HTMLInputElement): boolean {
+  return (globalThis as IsolatedWorld).__sesameFocusingInput === field
+}
+
+function focusForFill(field: HTMLInputElement) {
+  const isolated = globalThis as IsolatedWorld
+  isolated.__sesameFocusingInput = field
   try {
     try {
       field.focus({ preventScroll: true })
     } catch {
       field.focus()
     }
+  } finally {
+    delete isolated.__sesameFocusingInput
+  }
+}
+
+export function setValue(
+  field: HTMLInputElement,
+  value: string,
+  nativeValueSetter: (this: HTMLInputElement, value: string) => void,
+): boolean {
+  try {
+    focusForFill(field)
     nativeValueSetter.call(field, value)
     const inputEvent = typeof InputEvent === 'function'
       ? new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText' })

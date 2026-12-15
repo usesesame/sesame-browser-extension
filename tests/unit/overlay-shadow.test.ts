@@ -71,6 +71,26 @@ describe('the inline control follows open shadow roots', () => {
     detach()
   })
 
+  it('keeps the keyhole local and dismisses without requesting a fill', () => {
+    const roots = captureShadow()
+    const { password } = addLoginForm(openShadowRoot(document.body))
+    const actions = baseOptions()
+    const detach = attachInlineButton(actions)
+    try {
+      password.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }))
+      const mark = roots.find(root => root.querySelector('.mark'))?.querySelector('.mark')
+      expect(mark?.getAttribute('aria-hidden')).toBe('true')
+      expect(mark?.querySelectorAll('svg path')).toHaveLength(1)
+      expect(mark?.querySelector('img, image, use, [href], [src]')).toBeNull()
+      expect(overlayHost()?.style.display).toBe('block')
+      password.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }))
+      expect(overlayHost()?.style.display).toBe('none')
+      expect(actions.onFillRequest).not.toHaveBeenCalled()
+    } finally {
+      detach()
+    }
+  })
+
   it('shows the code control for a one-time-code field inside nested shadow roots', () => {
     const roots = captureShadow()
     const second = openShadowRoot(openShadowRoot(document.body))

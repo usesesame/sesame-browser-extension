@@ -95,8 +95,8 @@ this extension.
 
 ## Releasing to the stores
 
-1. Set the version in `package.json`, run `npm run version:sync`, and update the
-   experimental Firefox manifest to the same value.
+1. Set the version in `package.json` and run `npm run version:sync` to update
+   the lockfile and all three browser manifests.
 2. Open a pull request. `npm run ci` must pass.
 3. Tag `v<version>` on `main`. The release workflow builds the Chrome, Edge,
    and experimental Firefox packages, records their SHA-256 digests, generates

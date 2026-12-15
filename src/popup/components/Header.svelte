@@ -1,5 +1,6 @@
 <script lang="ts">
   export let subtitle: string = ''
+  export let connected = false
   export let refreshing = false
   export let onRefresh: () => void = () => {}
   export let onOpenSettings: () => void = () => {}
@@ -11,7 +12,7 @@
     <div class="brand-copy">
       <h1 class="brand-name">Sesame</h1>
       {#if subtitle}
-        <span class="brand-meta">{subtitle}</span>
+        <span class="brand-meta" class:connected role="status">{subtitle}</span>
       {/if}
     </div>
   </div>
@@ -41,16 +42,17 @@
   }
   .logo {
     display: block;
-    width: 30px;
-    height: 30px;
-    flex: 0 0 30px;
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
   }
   .brand-copy { display: grid; gap: 1px; min-width: 0; }
-  .brand-name { margin: 0; font-family: var(--font-display); font-size: var(--type-3); font-weight: var(--weight-regular); color: var(--text-heading); letter-spacing: -.01em; }
+  .brand-name { margin: 0; font-family: var(--font-display); font-size: var(--type-4); font-weight: var(--weight-regular); color: var(--helper-heading); letter-spacing: -.01em; }
+  .brand-meta.connected { color: var(--ok-text); }
   .brand-meta { overflow: hidden; color: var(--text-muted); font-size: var(--type-2); text-overflow: ellipsis; white-space: nowrap; }
   .topbar-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
   .icon-button { display: grid; width: var(--control-h-sm); height: var(--control-h-sm); place-items: center; border: 0; border-radius: var(--control-radius); padding: 0; color: var(--text-muted); background: transparent; cursor: pointer; transition: var(--control-transition); }
-  .icon-button:hover { color: var(--text-heading); background: var(--button-secondary-hover-bg); }
+  .icon-button:hover { color: var(--helper-heading); background: var(--button-secondary-hover-bg); }
   .icon-button:active { transform: var(--control-press); }
   .icon-button:disabled { cursor: wait; opacity: .62; }
   .icon-button:disabled:active { transform: none; }

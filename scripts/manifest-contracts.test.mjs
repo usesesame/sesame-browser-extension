@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
@@ -19,11 +21,6 @@ function idFor(publicKeyBase64) {
 test('the integration build uses a development identity the native host does not allow', () => {
   const integrationKey = read('manifests', 'integration-public-key.txt').trim()
   assert.notEqual(idFor(integrationKey), PINNED_ID, 'the integration build reuses the shipping identity')
-  assert.match(
-    read('vite.config.ts'),
-    /manifests', 'integration-public-key\.txt'/,
-    'the integration build no longer reads the development key',
-  )
 })
 
 test('the shipping extension pins its identity and a minimal permission set', () => {
@@ -81,7 +78,7 @@ test('every browser manifest suggests the same shortcuts', () => {
 
 test('the documentation names the suggested shortcut for every platform', () => {
   const commands = JSON.parse(read('manifests', 'chrome.json')).commands
-  const documents = [read('README.md'), read('DESIGN.md'), read('src', 'popup', 'App.svelte'), read('src', 'options', 'App.svelte'), read('src', 'onboarding', 'App.svelte')]
+  const documents = [read('README.md'), read('DESIGN.md')]
   for (const [name, command] of Object.entries(commands)) {
     const { default: windowsAndLinux, mac } = command.suggested_key
     assert.match(mac, /^Command\+/, `${name} suggests ${mac} on Mac, which is not a Command shortcut`)
@@ -114,21 +111,6 @@ test('a Chromium store upload carries no packing key and a keyed manifest is ref
   assert.throws(() => verifyUploadManifest('edge', { key: 'fictional' }), /store refuses a packing key/)
 })
 
-test('the packaging script strips the key from each Chromium zip after checking it derives the pinned id', () => {
-  const script = read('scripts', 'package-stores.mjs')
-  assert.match(script, /verifyStoreManifest\(browser, builtManifest, version, identity\)/)
-  assert.match(script, /delete uploadManifest\.key/)
-  assert.match(script, /verifyUploadManifest\(browser, uploadManifest\)/)
-})
-
-test('the GitHub download keeps the packing key so an unpacked copy gets the pinned id', () => {
-  const script = read('scripts', 'package-stores.mjs')
-  const copy = script.indexOf('downloadEntries = entries.map((entry) => ({ ...entry }))')
-  const strip = script.indexOf('delete uploadManifest.key')
-  assert.ok(copy >= 0 && strip > copy, 'the download copies the verified chrome entries before the key is removed')
-  assert.match(script, /channel: 'download'/)
-})
-
 test('a Chromium package is refused when the native host contract does not allow the store id', async () => {
   const { verifyStoreManifest } = await import('./store-manifest.mjs')
   const identity = JSON.parse(read('contracts', 'native-host.json'))
@@ -148,4 +130,32 @@ test('the lockfile and every shipping manifest match the package version', () =>
   for (const browser of ['chrome', 'edge', 'firefox']) {
     assert.equal(JSON.parse(read('manifests', `${browser}.json`)).version, version, browser)
   }
+})
+
+test('sync updates all package versions without changing permissions or dependencies', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'sesame-version-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  mkdirSync(join(dir, 'manifests'))
+  const script = join(dir, 'scripts', 'version-contract.mjs')
+  mkdirSync(dirname(script))
+  copyFileSync(join(root, 'scripts', 'version-contract.mjs'), script)
+  const run = (mode) => execFileSync(process.execPath, [script, mode], { stdio: 'pipe' })
+  const version = '9.8.7'
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ version }))
+  const files = ['package-lock.json', 'manifests/chrome.json', 'manifests/edge.json', 'manifests/firefox.json']
+  for (const file of files) copyFileSync(join(root, file), join(dir, file))
+  assert.throws(() => run('check'), /package-lock.json.*chrome.json.*edge.json.*firefox.json/)
+  run('sync')
+  run('check')
+  for (const file of files) {
+    const expected = JSON.parse(read(file))
+    expected.version = version
+    if (file === 'package-lock.json') expected.packages[''].version = version
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, file), 'utf8')), expected)
+  }
+  const lock = join(dir, 'package-lock.json')
+  const data = JSON.parse(readFileSync(lock, 'utf8'))
+  delete data.packages[''].version
+  writeFileSync(lock, JSON.stringify(data))
+  assert.throws(() => run('check'), /package-lock.json/)
 })

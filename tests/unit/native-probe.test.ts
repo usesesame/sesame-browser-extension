@@ -112,7 +112,7 @@ describe('native connection probe', () => {
       const result = await probe
       expect(result).toMatchObject({ ok: false, code: 'timeout', attempts: 2, latencyMs: 450 })
       expect(requests).toHaveLength(2)
-      expect(presentConnection(result.ok ? 'connected' : result.code).title).toBe('Sesame is taking too long')
+      expect(presentConnection(result.ok ? 'connected' : result.code).title).toBe('Connection timed out')
     } finally {
       vi.useRealTimers()
     }

@@ -27,8 +27,14 @@ describe('connection presentation', () => {
     expect(presentation.action).toBe('install')
     expect(presentation.actionLabel).toBe('Get Sesame')
     expect(presentation.message).not.toMatch(/Windows/)
-    expect(presentation.message).toMatch(/Snap or Flatpak package cannot reach desktop apps/)
+    expect(presentation.message).toBe('Install and open Sesame.')
     expect(presentation.canRetry).toBe(true)
+  })
+
+  it('pairs a lock with a direct action and no instructions', () => {
+    expect(presentConnection('vault-locked')).toMatchObject({
+      title: 'Sesame is locked', message: '', actionLabel: 'Unlock Sesame', action: 'open-desktop',
+    })
   })
 
   it('sends a refused extension to the store listing instead of a reload', () => {
@@ -38,7 +44,7 @@ describe('connection presentation', () => {
       action: 'retry',
       actionLabel: 'Check again',
     })
-    expect(presentation.message).toBe('Install the extension from the store listing that Sesame links to, then check again.')
+    expect(presentation.message).toBe('Install the extension linked from the Sesame website.')
     expect(presentation.message).not.toMatch(/reload|restart/i)
   })
 

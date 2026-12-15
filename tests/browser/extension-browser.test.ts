@@ -1,6 +1,7 @@
+import { findChromiumExecutable } from '../support/chromium-executable'
 import { inspectProfile, installEnrollment } from './enrollment'
 import { pairTestHost } from './paired-host'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import http from 'node:http'
@@ -179,37 +180,6 @@ function handlePage(request: http.IncomingMessage, response: http.ServerResponse
   const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname
   response.writeHead(200, { 'content-type': 'text/html' })
   response.end(pageBody(path))
-}
-
-function findChromiumExecutable(): string {
-  const configured = process.env.SESAME_BROWSER_TEST_EXECUTABLE
-  if (configured) {
-    if (existsSync(configured)) return configured
-    throw new Error(`SESAME_BROWSER_TEST_EXECUTABLE points at a missing file: ${configured}`)
-  }
-  const pinned = chromium.executablePath()
-  if (pinned && existsSync(pinned)) return pinned
-  const candidates = [
-    '/usr/bin/google-chrome-stable',
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
-    '/opt/google/chrome/chrome',
-    '/opt/helium-browser-bin/chrome',
-  ]
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate
-  }
-  const discovered = spawnSync(
-    'sh',
-    ['-c', 'command -v google-chrome-stable google-chrome chromium chromium-browser'],
-    { encoding: 'utf8' },
-  )
-  const first = discovered.stdout.split('\n').map((line) => line.trim()).find(Boolean)
-  if (first) return first
-  throw new Error(
-    'No Chrome or Chromium executable found. Install one or set SESAME_BROWSER_TEST_EXECUTABLE.',
-  )
 }
 
 function startServer(): Promise<{ server: http.Server; origin: string }> {
@@ -471,6 +441,26 @@ async function withClosedShadowNode<T>(
   } finally {
     await cdp.detach()
   }
+}
+
+function confirmationMotion(current: Page) {
+  return withClosedShadowNode(current, 'BUTTON', async (cdp, nodeId) => {
+    const { result } = await cdp.send('Runtime.callFunctionOn', {
+      objectId: await resolveClosedShadowNode(cdp, nodeId),
+      functionDeclaration: `function () {
+        const card = this.parentElement
+        const status = card.querySelector('[role="status"]')
+        return {
+          text: status.textContent,
+          fade: card.getAnimations().flatMap(a => a.effect.getKeyframes().map(f => Number(f.opacity))),
+          check: getComputedStyle(status, '::before').animationName,
+          opacity: getComputedStyle(card).opacity
+        }
+      }`,
+      returnByValue: true,
+    })
+    return result.value
+  })
 }
 
 async function resolveClosedShadowNode(cdp: CDPSession, nodeId: number): Promise<string> {
@@ -955,8 +945,29 @@ afterAll(async () => {
   if (tlsDirectory) rmSync(tlsDirectory, { recursive: true, force: true })
 })
 
+async function checkShortcuts(view: Page, collapsed: boolean) {
+  const commands = await view.evaluate(() => chrome.runtime.getManifest().commands)
+  const keys = view.locator('kbd')
+  if (collapsed) {
+    expect(await keys.first().isVisible()).toBe(false)
+    await view.getByText('Keyboard shortcuts', { exact: true }).click()
+  }
+  await keys.first().waitFor()
+  const labels = await keys.evaluateAll((elements) => elements.map((key) => key.parentElement?.innerText))
+  const expected = ['fill-login', 'fill-identity'].flatMap((name) => {
+    const key = commands?.[name]?.suggested_key
+    if (!key || typeof key === 'string' || !key.default || !key.mac) throw new Error(`Missing shortcuts for ${name}`)
+    return [`${key.default} on Windows and Linux`, `${key.mac} on Mac`]
+  })
+  expect(labels).toEqual(expected)
+}
+
 describe('extension browser suite', () => {
-  it('starts the background service worker from the built extension', () => {
+  it('starts the background service worker from the built extension', async () => {
+    if (!nativeHostRegistered) {
+      const expected = readFileSync(join(root, 'manifests', 'integration-public-key.txt'), 'utf8').trim()
+      expect(await worker.evaluate(() => chrome.runtime.getManifest().key)).toBe(expected)
+    }
     expect(worker.url()).toMatch(/^chrome-extension:\/\/[a-p]{32}\/background\.js$/)
   })
 
@@ -1798,7 +1809,21 @@ describe('extension browser suite', () => {
       async () => popup.getByRole('link', { name: /support/i }).count(),
       { timeout: 5000 },
     ).toBe(1)
-    expect(await popup.getByRole('link', { name: 'Need help? Get support' }).count()).toBe(1)
+    expect(await popup.locator('footer').getByRole('link', { name: 'Support' }).count()).toBe(1)
+    expect(body).not.toMatch(/Reconnecting|Snap or Flatpak/)
+    const warning = popup.locator('.status-warning')
+    const colors = await warning.locator('h2, p').evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).color))
+    const expected = await warning.evaluate((node) => {
+      const sample = document.createElement('span')
+      sample.style.color = 'var(--warn-text)'
+      node.append(sample)
+      const color = getComputedStyle(sample).color
+      sample.remove()
+      return color
+    })
+    expect(colors).toEqual([expected, expected])
+    await popup.locator('details.diagnostics summary').click()
+    await expect.poll(() => popup.locator('details.diagnostics').innerText()).toContain('Snap or Flatpak')
     await expect.poll(
       async () => popup.getByRole('button', { name: 'Get Sesame' }).isVisible(),
       { timeout: 5000 },
@@ -1809,6 +1834,25 @@ describe('extension browser suite', () => {
     ).toBe(true)
     await popup.close()
   }, 15000)
+
+  it.each(['chrome', 'edge'])('opens %s shortcut settings from the rendered options page', async (browser) => {
+    const options = await context.newPage()
+    try {
+      await options.addInitScript((edge) => {
+        if (edge) Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' Edg/130' })
+        const tabs = chrome.tabs as unknown as { create: (details: { url: string }) => Promise<void> }
+        tabs.create = async ({ url }) => { document.documentElement.dataset.opened = url }
+      }, browser === 'edge')
+      await options.goto(`chrome-extension://${new URL(worker.url()).host}/options.html`)
+      await options.getByRole('button', { name: 'Pair with desktop' }).waitFor()
+      expect(await options.locator('main').innerText()).not.toMatch(/AGPL|Version \d|never reads existing field values|never submits a form/)
+      await checkShortcuts(options, false)
+      await options.getByRole('button', { name: 'Change shortcuts' }).click()
+      expect(await options.evaluate(() => document.documentElement.dataset.opened)).toBe(`${browser}://extensions/shortcuts`)
+    } finally {
+      await options.close()
+    }
+  })
 
   it('keeps the footer support link when the desktop is connected', async () => {
     const extensionId = new URL(worker.url()).host
@@ -1824,11 +1868,11 @@ describe('extension browser suite', () => {
     })
     await recheckPopup(popup)
     await expect.poll(
-      async () => popup.locator('section.card[role="status"] h2').innerText(),
+      async () => popup.locator('header [role="status"]').innerText(),
       { timeout: 5000 },
     ).toBe('Connected')
-    expect(await popup.locator('section.card[role="status"] p').innerText())
-      .toBe('Sesame asks for approval in the desktop app for every fill.')
+    expect(await popup.locator('main').innerText()).not.toMatch(/every fill|Alt\+Shift|Version /)
+    await checkShortcuts(popup, true)
     expect(await popup.getByRole('link', { name: /support/i }).count()).toBe(1)
     expect(await popup.getByRole('link', { name: 'Support', exact: true }).count()).toBe(1)
     await popup.close()
@@ -1918,7 +1962,9 @@ describe('extension browser suite', () => {
       expect(body).not.toMatch(/open and connected/)
       expect(body).not.toMatch(/Sesame is enabled on HTTPS websites/)
       expect(await onboarding.locator('ol.steps li.done').count()).toBe(granted ? 2 : 1)
-      expect(/Press Alt\+Shift\+L/.test(body)).toBe(granted)
+      expect(body).not.toContain('Alt+Shift+L')
+      expect(await onboarding.getByText('Keyboard shortcuts', { exact: true }).count()).toBe(granted ? 1 : 0)
+      if (granted) await checkShortcuts(onboarding, true)
       expect(await onboarding.getByRole('button', { name: 'Not now' }).count()).toBe(granted ? 0 : 1)
       expect(body).not.toMatch(/Show Sesame on login fields/)
       expect(await onboarding.getByRole('button', { name: 'Enable on websites' }).count()).toBe(granted ? 0 : 1)
@@ -2015,9 +2061,38 @@ describe('extension browser suite', () => {
     await second.close()
   }, 20000)
 
+  it('quietly reconnects from a locked login without an extra warning or action', async () => {
+    const popup = await context.newPage()
+    try {
+      await popup.addInitScript(() => {
+        let checks = 0
+        const runtime = chrome.runtime as { sendMessage: (message: { type: string }) => Promise<unknown> }
+        const tabs = chrome.tabs as unknown as { query: unknown }
+        tabs.query = async () => [{ id: 12, url: 'https://mail.example.test/' }]
+        runtime.sendMessage = async ({ type }) => {
+          if (type === 'sesame:connect') return { state: checks++ === 0 ? 'desktop-locked' : 'ready', diagnostic: { code: 'connected' } }
+          if (type === 'sesame:inspect-surfaces') return { state: 'checked', purpose: 'login', login: { state: 'ready', hasPasswordField: true } }
+          return { state: 'none' }
+        }
+      })
+      await popup.goto(`chrome-extension://${new URL(worker.url()).host}/popup.html`)
+      await popup.getByRole('button', { name: 'Unlock and fill login', exact: true }).waitFor({ timeout: 3000 })
+      const state = popup.locator('header [role="status"]')
+      expect(await state.innerText()).toBe('Locked')
+      expect(await popup.locator('section.card').count()).toBe(0)
+      expect(await popup.locator('main').innerText()).not.toMatch(/Reconnecting|Need help|Choosing any action/)
+      expect(await popup.getByRole('link', { name: 'Support' }).count()).toBe(1)
+      await expect.poll(() => state.innerText(), { timeout: 8000 }).toBe('Connected')
+      expect(await popup.getByRole('button', { name: 'Fill login', exact: true }).isVisible()).toBe(true)
+    } finally {
+      await popup.close()
+    }
+  }, 15000)
+
   it('maps mocked desktop states to the right primary action', async () => {
     const extensionId = new URL(worker.url()).host
     const cases = [
+      { reply: { state: 'desktop-locked', diagnostic: { code: 'connected' } }, action: 'Unlock Sesame' },
       { reply: { state: 'desktop-offline', diagnostic: { code: 'connected' } }, action: 'Open Sesame' },
       { reply: { state: 'unavailable', diagnostic: { code: 'protocol-mismatch' } }, action: 'Update Sesame' },
       { reply: { state: 'unavailable', diagnostic: { code: 'host-not-found' } }, action: 'Get Sesame' },
@@ -2202,7 +2277,7 @@ describe('extension browser suite', () => {
       await expect.poll(
         async () => popup.evaluate(() => document.body.innerText),
         { timeout: 15000 },
-      ).toMatch(/This page looks like apple\.example, a site you saved, but the address is different\. Sesame did not fill anything\. Check the address bar before you sign in\./)
+      ).toMatch(/This may be a lookalike of apple\.example\. Nothing was filled\. Check the address bar\./)
     } finally {
       if (!popup.isClosed()) await popup.close()
       await worker.evaluate(() => {
@@ -2255,7 +2330,7 @@ describe('extension browser suite', () => {
       await expect.poll(
         async () => popup.evaluate(() => document.body.innerText),
         { timeout: 10000 },
-      ).toMatch(/desktop connection closed/)
+      ).toMatch(/Desktop disconnected/)
     } finally {
       if (!popup.isClosed()) await popup.close()
       await worker.evaluate(() => {
@@ -2265,6 +2340,50 @@ describe('extension browser suite', () => {
       })
     }
   }, 30000)
+
+  it('uses confirmation motion only for success and respects reduced motion', async () => {
+    const current = await openFixture('/login')
+    try {
+      await current.emulateMedia({ reducedMotion: 'no-preference' })
+      await current.locator('#username').focus()
+      await current.locator('[id^="sesame-overlay-"]').waitFor()
+      await injectBridge(current)
+      const success = { state: 'filled', usernameFilled: true, passwordFilled: true, matchKind: 'exact' }
+      const delivered = await callBridge(current, 'sesameShowFillStatus', success)
+      expect(await confirmationMotion(current)).toMatchObject({ text: 'Filled!' })
+      expect(delivered).toBe(true)
+      expect(await confirmationMotion(current)).toMatchObject({ text: 'Filled!', fade: [0, 1, 1, 0], check: expect.not.stringMatching(/^none$/) })
+      expect(await callBridge(current, 'sesameShowFillStatus', { state: 'unavailable', code: 'lookalike-domain' })).toBe(true)
+      expect(await confirmationMotion(current)).toMatchObject({ text: expect.stringContaining('Check the address bar'), fade: [], check: 'none', opacity: '1' })
+      await current.emulateMedia({ reducedMotion: 'reduce' })
+      expect(await callBridge(current, 'sesameShowFillStatus', success)).toBe(true)
+      expect(await confirmationMotion(current)).toEqual({ text: 'Filled!', fade: [], check: 'none', opacity: '1' })
+      await current.locator('[id^="sesame-overlay-"]').waitFor({ state: 'hidden', timeout: 4000 })
+      expect(await callBridge(current, 'sesameShowFillStatus', { state: 'unavailable', code: 'cancelled' })).toBe(false)
+    } finally {
+      await current.emulateMedia({ reducedMotion: null })
+    }
+  }, 15000)
+
+  it('keeps the confirmation near a crowded sign-in form and clear of its controls', async () => {
+    const current = await openFreshFixture('/login')
+    try {
+      await current.setViewportSize({ width: 320, height: 640 })
+      await current.addStyleTag({ content: 'form > * { display:block; margin:0; width:100%; height:32px; box-sizing:border-box }' })
+      await current.locator('#password').focus()
+      const host = current.locator('[id^="sesame-overlay-"]')
+      await host.waitFor()
+      expect(await callBridge(current, 'sesameShowFillStatus', { state: 'filled', matchKind: 'exact' })).toBe(true)
+      const notice = await host.boundingBox()
+      const submit = await current.locator('#signin').boundingBox()
+      expect(notice!.y).toBeGreaterThanOrEqual(submit!.y + submit!.height)
+      expect(notice!.y - submit!.y - submit!.height).toBeLessThan(20)
+      expect(notice!.x).toBeGreaterThanOrEqual(0)
+      expect(notice!.x + notice!.width).toBeLessThanOrEqual(320)
+    } finally {
+      await current.close()
+    }
+  })
 
   it('fills from the inline control on the page', async () => {
     const current = await openFixture('/login')
@@ -2292,12 +2411,14 @@ describe('extension browser suite', () => {
         { timeout: 5000 },
       ).toMatch(/Connected/)
       await warmup.close()
+      await current.addStyleTag({ content: '#username { display:block; margin-bottom:60px }' })
       await current.evaluate(() => (document.getElementById('username') as HTMLInputElement).focus())
       await expect.poll(
         async () => current.evaluate(() => document.querySelector('[id^="sesame-overlay-"]') !== null),
         { timeout: 10000 },
       ).toBe(true)
       await waitForReleaseEnabled(current, 'Fill with Sesame')
+      const trigger = await overlayButtonCenter(current)
       await mouseClickClosedShadowText(current, 'Fill with Sesame')
       await expect.poll(
         async () => current.evaluate(() => ({
@@ -2306,6 +2427,15 @@ describe('extension browser suite', () => {
         })),
         { timeout: 15000 },
       ).toEqual({ username: 'jamie@example.test', password: 'fictional-inline-pass' })
+      const host = current.locator('[id^="sesame-overlay-"]')
+      await expect.poll(() => host.evaluate((node) => getComputedStyle(node).pointerEvents), { timeout: 1200 }).toBe('none')
+      expect(await confirmationMotion(current)).toMatchObject({ text: 'Filled!' })
+      const notice = await host.boundingBox()
+      expect(Math.abs(notice!.x + notice!.width / 2 - trigger.x)).toBeLessThan(6)
+      expect(Math.abs(notice!.y + notice!.height / 2 - trigger.y)).toBeLessThan(12)
+      await host.waitFor({ state: 'hidden', timeout: 4000 })
+      await current.evaluate(() => document.body.append(document.createElement('span')))
+      expect(await host.isVisible()).toBe(false)
     } finally {
       await restoreWorkerMocks()
     }
@@ -2412,7 +2542,7 @@ describe('extension browser suite', () => {
     }
   }, 30000)
 
-  it('shows the fill match explanation in the popup after an inline fill', async () => {
+  it('shows one brief confirmation in the popup after an inline fill', async () => {
     const extensionId = new URL(worker.url()).host
     const current = await openFixture('/login')
     const fixtureUrl = current.url()
@@ -2445,7 +2575,9 @@ describe('extension browser suite', () => {
       await expect.poll(
         async () => popup!.evaluate(() => document.body.innerText),
         { timeout: 10000 },
-      ).toMatch(/The saved login matches this site exactly/)
+      ).toMatch(/Filled!/)
+      expect(await popup.locator('.fill-feedback').innerText()).toBe('Filled!')
+      expect((await popup.locator('main').innerText()).split(new URL(fixtureUrl).hostname)).toHaveLength(2)
     } finally {
       if (popup && !popup.isClosed()) await popup.close()
       await restoreWorkerMocks()
@@ -2453,8 +2585,8 @@ describe('extension browser suite', () => {
   }, 30000)
 
   it.each([
-    { matchKind: 'wwwAlias' as const, explanation: /through its single www address/ },
-    { matchKind: 'site' as const, explanation: /another address on this site and is set to work across the whole site/ },
+    { matchKind: 'wwwAlias' as const, explanation: /Filled using a www match/ },
+    { matchKind: 'site' as const, explanation: /Filled using the whole site rule/ },
   ])('shows the $matchKind explanation in the popup after a fill', async ({ matchKind, explanation }) => {
     const extensionId = new URL(worker.url()).host
     const current = await openFixture('/login')
@@ -2566,6 +2698,7 @@ describe('extension browser suite', () => {
       ).toBe(true)
       expect(await current.evaluate(() => [...document.querySelectorAll<HTMLInputElement>('input[type="password"]')].map((input) => input.value)))
         .toEqual(['fictional-desktop-pass-1', 'fictional-desktop-pass-1'])
+      expect((await popup.locator('main').innerText()).match(/Submit the form/g)).toHaveLength(1)
       const before = await generatedRequests()
       expect(before.map((request) => request.type)).toEqual(['create', 'pending'])
       expect(before.every((request) => !('password' in request))).toBe(true)

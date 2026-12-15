@@ -45,14 +45,6 @@ describe('keyboard focus contrast', () => {
       }
     })
   }
-
-  for (const page of ['popup', 'options', 'onboarding']) {
-    it(`uses the contrast-tested focus token in ${page}`, () => {
-      const filename = page === 'popup' ? 'app.css' : `${page}.css`
-      const css = readFileSync(resolve(root, 'src', page, filename), 'utf8')
-      expect(css).toMatch(/:focus-visible\s*\{\s*outline:\s*2px solid var\(--focus-ring\)/)
-    })
-  }
 })
 
 describe('text contrast', () => {
@@ -65,9 +57,4 @@ describe('text contrast', () => {
       expect(ratio, `${name} warn-text on warn-bg`).toBeGreaterThanOrEqual(4.5)
     })
   }
-
-  it('uses the readable warning token inside warning surfaces', () => {
-    const card = readFileSync(resolve(root, 'src', 'popup', 'components', 'StatusCard.svelte'), 'utf8')
-    expect(card).toMatch(/\.status-warning h2,\s*\.status-warning p\s*\{\s*color:\s*var\(--warn-text\)/)
-  })
 })

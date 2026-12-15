@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { lookalikeWarning, lookalikeWarningForResult } from '../../src/shared/lookalike-warning'
 
 const warningFor = (host: string): string =>
-  `This page looks like ${host}, a site you saved, but the address is different. Sesame did not fill anything. Check the address bar before you sign in.`
+  `This may be a lookalike of ${host}. Nothing was filled. Check the address bar.`
 
 const UNNAMED =
-  'This page looks like a site you saved, but the address is different. Sesame did not fill anything. Check the address bar before you sign in.'
+  'This may be a lookalike of a site you saved. Nothing was filled. Check the address bar.'
 
 describe('lookalike warning copy', () => {
   it('names the stored host in the approved copy', () => {
