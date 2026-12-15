@@ -316,3 +316,11 @@ test('the release runs each suite once and tests the package it attests', () => 
   assert.ok(packaged > browser.indexOf('actions/download-artifact@'), 'the package is downloaded before it is tested')
   assert.ok(packaged >= 0 && packaged < browser.indexOf('run: npm run test:browser'), 'the packaged extension is loaded in the browser job')
 })
+
+test('the draft release notes explain browser pairing', () => {
+  const publish = jobBlock(read('.github', 'workflows', 'release.yml'), 'publish')
+  const notes = publish.match(/writeFileSync\("notes\.md", \[([\s\S]*?)\]\.join\(/)?.[1] ?? ''
+  assert.match(notes, /Pair each browser profile/i)
+  assert.match(notes, /protocol version \$\{record\.protocolVersion\}/i)
+  assert.doesNotMatch(notes, /connects without extra setup/i)
+})
