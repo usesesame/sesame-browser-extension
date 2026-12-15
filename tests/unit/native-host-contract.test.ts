@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { NATIVE_HOST } from '../../src/protocol/native'
@@ -48,7 +48,8 @@ describe('native host contract', () => {
 })
 
 describe('vendored browser contract', () => {
-  for (const version of ['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8']) {
+  const versions = readdirSync(join(root, 'contracts', 'browser')).filter((name) => /^v\d+$/.test(name))
+  for (const version of versions) {
     const vendored = join(root, 'contracts', 'browser', version)
     const source = read('contracts', 'browser', version, 'SOURCE.json')
 

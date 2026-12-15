@@ -11,7 +11,7 @@
   {#if loading}
     <span class="spinner" aria-hidden="true"></span>
   {/if}
-  <span>{loading ? loadingLabel : label}</span>
+  <span aria-live="polite">{loading ? loadingLabel : label}</span>
 </button>
 
 <style>
@@ -25,16 +25,17 @@
     min-height: var(--control-h-md);
     padding: 0 var(--control-px-md);
     border: 1px solid transparent;
-    border-radius: var(--control-radius);
-    background: var(--accent);
-    color: var(--on-accent);
+    border-radius: var(--radius-lg);
+    background: var(--helper-action);
+    color: var(--helper-action-text);
+    font-size: var(--type-3);
     font-weight: var(--control-weight);
     cursor: pointer;
-    box-shadow: var(--button-shadow);
+    box-shadow: none;
     transition: var(--control-transition);
   }
-  .fill-button:hover:not(:disabled) { background: var(--accent-hover); }
-  .fill-button:active:not(:disabled) { background: var(--accent-active); box-shadow: var(--button-shadow-pressed); transform: var(--control-press); }
+  .fill-button:hover:not(:disabled) { background: var(--gold); }
+  .fill-button:active:not(:disabled) { background: var(--gold); box-shadow: var(--button-shadow-pressed); transform: var(--control-press); }
   .fill-button:disabled {
     opacity: var(--control-disabled);
     cursor: not-allowed;
@@ -54,8 +55,8 @@
   .spinner {
     width: 14px;
     height: 14px;
-    border: 2px solid rgb(255 255 255 / 40%);
-    border-top-color: var(--on-accent);
+    border: 2px solid color-mix(in srgb, var(--helper-action-text) 30%, transparent);
+    border-top-color: var(--helper-action-text);
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
   }

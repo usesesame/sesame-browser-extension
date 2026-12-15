@@ -395,13 +395,13 @@ describe('overlay locked/offline labels, one-click flow, and card/create message
   it('maps card failure codes and email-filled registration outcomes cleanly', () => {
     expect(cardFillMessage({ ok: false, code: 'desktop-unavailable' })).toBe('Open Sesame, then try again.')
     expect(cardFillMessage({ ok: false, code: 'vault-locked' })).toBe('Unlock Sesame, then try again.')
-    expect(cardFillMessage({ ok: false, code: 'no-match' })).toBe('No saved card is available. Add one in Sesame.')
-    expect(cardFillMessage({ ok: false, code: 'approval-timeout' })).toBe('Approval expired. Try filling again.')
-    expect(cardFillMessage({ ok: false, code: 'protocol-mismatch' })).toBe('The Sesame desktop app needs an update to fill this card.')
+    expect(cardFillMessage({ ok: false, code: 'no-match' })).toBe('Add a card in Sesame.')
+    expect(cardFillMessage({ ok: false, code: 'approval-timeout' })).toBe('Approval expired. Try again.')
+    expect(cardFillMessage({ ok: false, code: 'protocol-mismatch' })).toBe('Update Sesame to fill this card.')
 
     expect(createMessage({ ok: true, usernameFilled: true })).toContain('email and password')
     expect(createMessage({ ok: false, code: 'locked' })).toBe('Unlock Sesame, then try again.')
-    expect(createMessage({ ok: false, code: 'timeout' })).toBe('The desktop connection closed. Keep Sesame open and try again.')
+    expect(createMessage({ ok: false, code: 'timeout' })).toBe('Desktop disconnected. Reopen Sesame.')
     expect(generatedMessage({ state: 'created', usernameFilled: true })).toContain('email and password')
   })
 
@@ -426,7 +426,7 @@ describe('overlay locked/offline labels, one-click flow, and card/create message
     expect(statusText()).toBe('No one-time code is available for this site.')
 
     expect(showFillStatus({ state: 'unavailable', code: 'approval-declined', surface: 'change' })).toBe(true)
-    expect(statusText()).toBe('Nothing was changed. The request was declined in Sesame.')
+    expect(statusText()).toBe('Change declined. Nothing changed.')
 
     expect(showFillStatus({ state: 'unavailable', code: 'lookalike-domain', lookalike: 'northwind.example', surface: 'change' })).toBe(true)
     expect(statusText()).toContain('northwind.example')

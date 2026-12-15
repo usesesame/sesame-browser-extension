@@ -137,7 +137,7 @@ jobs:
       - run: npm ci
 
       - name: Install the browser test runtime
-        run: npx playwright-core install --with-deps chromium
+        run: npx playwright-core install --with-deps --no-shell chromium
 
       - name: Locate the browser test runtime
         run: |

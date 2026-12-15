@@ -13,7 +13,7 @@ describe('popup pending state', () => {
   it('keeps an explicit refusal distinct from a missing password reply', () => {
     const result = { ok: false, code: 'approval-declined' }
     expect(createMessage(result)).toBe('Nothing was created.')
-    expect(changeMessage(result)).toBe('Nothing was changed. The request was declined in Sesame.')
+    expect(changeMessage(result)).toBe('Change declined. Nothing changed.')
   })
 
   it('drops a pending query that started before a newer update', async () => {
@@ -48,14 +48,14 @@ describe('popup pending state', () => {
 
   it('does not promise that a cancelled request changed nothing', () => {
     const message = generatedMessage({ ok: false, code: 'cancelled' })
-    expect(message).toBe('The request was cancelled, so check Sesame in case the password was already saved.')
+    expect(message).toBe('Cancelled. Check your vault for the new password.')
     expect(message).not.toMatch(/Nothing was changed/)
   })
 
   it('tells the person when a site password limit is too short in every place it can appear', () => {
     const result = { ok: false, state: 'unavailable', code: 'password-limit-too-short' }
     for (const message of [generatedMessage(result), createMessage(result), fillMessage(result)]) {
-      expect(message).toBe("This site's password limit is too short for Sesame to create a password here.")
+      expect(message).toBe("This site's password limit is too short.")
       expect(message).not.toMatch(/[—–()]/)
     }
   })

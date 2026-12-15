@@ -8,6 +8,7 @@
   import { safeDiagnosticText } from '../protocol/diagnostics'
   import { desktopStateFromResponse, type DesktopState } from '../onboarding/readiness'
   import { presentConnection, READY_PRESENTATION, CHECKING_PRESENTATION } from '../protocol/connection-presentation'
+  import Shortcuts from '../shared/Shortcuts.svelte'
   import { SESAME_LINKS } from '../shared/links'
   import { HELP_LINKS } from './help-links'
   import Icon from '../shared/Icon.svelte'
@@ -91,7 +92,6 @@
   let diagnostic: Record<string, unknown> | undefined
   let copied = false
 
-  const version = chrome.runtime.getManifest().version
   const setupGuideUrl = chrome.runtime.getURL('onboarding.html')
   const shortcutsUrl = navigator.userAgent.includes('Edg/') ? 'edge://extensions/shortcuts' : 'chrome://extensions/shortcuts'
 
@@ -157,10 +157,10 @@
     try {
       const result = await chrome.runtime.sendMessage({ type: 'sesame:open-desktop' })
       status = result?.state === 'opened'
-        ? 'Sesame is opening. Unlock it, then check again.'
-        : 'Sesame could not be opened. Start the desktop app once, then check again.'
+        ? 'Unlock Sesame, then check again.'
+        : 'Open Sesame from your desktop.'
     } catch {
-      status = 'Sesame could not be opened. Start the desktop app once, then check again.'
+      status = 'Open Sesame from your desktop.'
     } finally {
       opening = false
     }
@@ -260,14 +260,14 @@
 </script>
 
 <main class="options">
-  <h1>Sesame settings</h1>
+  <h1><img src="icons/48x48.png" width="36" height="36" alt="" />Sesame settings</h1>
 
   <section class="connection" class:ok={desktop.status === 'ready'} class:warn={desktop.status === 'blocked'} aria-live="polite">
     <div class="state">
       <Icon name={desktop.status === 'ready' ? 'check' : desktop.status === 'blocked' ? 'alert' : 'refresh'} size={22} />
       <div class="copy">
         <strong>{connection.title}</strong>
-        <p>{desktop.status === 'ready' ? 'Sesame fills only after you approve in the desktop app.' : connection.message}</p>
+        {#if connection.message}<p>{connection.message}</p>{/if}
       </div>
     </div>
     {#if desktop.status !== 'ready'}
@@ -292,7 +292,7 @@
     <div class="row pairing">
       <div class="copy" aria-live="polite">
         {#if code}<strong>{code}</strong>{/if}
-        <p>{pairMessage || 'In the desktop app, open Settings, choose Browser, then Pair browser. Pairing again replaces the connection for this profile.'}</p>
+        <p>{pairMessage || 'In desktop Settings, choose Browser, then Pair browser. Pairing again replaces this profile\'s connection.'}</p>
       </div>
       <div class="actions">
         {#if pairing}
@@ -310,7 +310,7 @@
     <div class="row">
       <div class="copy">
         <strong>Show Sesame on websites</strong>
-        <p>{enabled ? 'Sesame appears on HTTPS sign-in and registration fields.' : legacyAccess ? 'Older site-by-site access is active. Upgrade to cover every HTTPS site.' : 'Sesame stays off on websites, but the popup and the keyboard shortcut still work.'}</p>
+        <p>{enabled ? 'Sesame appears on forms across HTTPS sites.' : legacyAccess ? 'Upgrade from selected sites to all HTTPS sites.' : 'The popup and shortcuts still work. Enabling this grants access to all HTTPS sites.'}</p>
       </div>
       {#if legacyAccess}
         <button class="btn" type="button" disabled={working} on:click={upgradeGlobal}>{working ? 'Upgrading…' : 'Upgrade'}</button>
@@ -320,18 +320,15 @@
     <div class="row">
       <div class="copy">
         <strong>Suggest cards on checkout forms</strong>
-        <p>{cardSuggestionsEnabled ? 'Sesame offers cards on HTTPS checkout forms, and each fill needs desktop approval.' : 'Sesame will not offer saved cards in the browser.'}</p>
+        {#if cardSuggestionsEnabled}<p>Approve each fill in the desktop app.</p>{/if}
       </div>
       <Switch checked={cardSuggestionsEnabled} disabled={working} label="Suggest cards on checkout forms" onToggle={toggleCardSuggestions} />
     </div>
-    <div class="row">
-      <div class="copy">
-        <strong>Paused sites</strong>
-        <p>{pausedOrigins.length === 0 ? 'No site is paused. A site appears here when you hide the inline control on it.' : 'The inline control is hidden on these sites.'}</p>
-      </div>
-      {#if pausedOrigins.length > 1}<button class="btn" type="button" on:click={resumeAll}>Resume all</button>{/if}
-    </div>
     {#if pausedOrigins.length > 0}
+      <div class="row">
+        <strong class="copy">Paused sites</strong>
+        {#if pausedOrigins.length > 1}<button class="btn" type="button" on:click={resumeAll}>Resume all</button>{/if}
+      </div>
       <ul class="paused">
         {#each pausedOrigins as origin (origin)}
           <li><span>{new URL(origin).hostname}</span><button class="btn small" type="button" on:click={() => resume(origin)}>Resume</button></li>
@@ -345,18 +342,7 @@
       <h2>Keyboard</h2>
       <button class="btn small" type="button" on:click={openShortcuts}>Change shortcuts</button>
     </div>
-    <div class="row">
-      <div class="copy">
-        <strong>Fill a login</strong>
-        <p>It works on any page, with or without website access. Press <kbd>Alt+Shift+L</kbd> on Windows and Linux or <kbd>Command+Shift+L</kbd> on Mac.</p>
-      </div>
-    </div>
-    <div class="row">
-      <div class="copy">
-        <strong>Fill an identity</strong>
-        <p>It fills name, email, phone and address fields in the form you are using, including first and last name fields and country menus. Press <kbd>Alt+Shift+F</kbd> on Windows and Linux or <kbd>Command+Shift+I</kbd> on Mac.</p>
-      </div>
-    </div>
+    <Shortcuts />
   </section>
 
   {#if status}{#key status}<p class="status" role="status">{status}</p>{/key}{/if}
@@ -364,34 +350,33 @@
   <section>
     <h2>Help</h2>
     <ul class="links">
-      <li><a href={setupGuideUrl} target="_blank" rel="noopener noreferrer">Setup guide</a><span class="hint">Go through the desktop app and website access again.</span></li>
+      <li><a href={setupGuideUrl} target="_blank" rel="noopener noreferrer">Setup guide</a></li>
       {#each HELP_LINKS as link (link.href)}
-        <li><a href={link.href} target="_blank" rel="noopener noreferrer">{link.label}</a><span class="hint">{link.hint}</span></li>
+        <li><a href={link.href} target="_blank" rel="noopener noreferrer">{link.label}</a>{#if link.hint}<span class="hint">{link.hint}</span>{/if}</li>
       {/each}
     </ul>
   </section>
-
-  <p class="version">Version {version}. Licensed under AGPL-3.0-or-later. Sesame never reads existing field values and never submits a form.</p>
 </main>
 
 <style>
-  .options { box-sizing: border-box; max-width: 680px; margin: 40px auto; padding: var(--space-6); border-radius: var(--radius-xl); background: var(--surface); box-shadow: var(--shadow-raised); }
-  h1 { margin: 0; color: var(--text-heading); font-family: var(--font-display); font-variation-settings: var(--font-display-settings); font-size: var(--type-6); font-weight: var(--weight-regular); line-height: 1.2; }
+  .options { box-sizing: border-box; max-width: 680px; margin: 40px auto; padding: var(--space-6); border-radius: var(--radius-2xl); background: var(--helper-panel); box-shadow: var(--shadow-raised); }
+  h1 { display: flex; align-items: center; gap: var(--space-3); margin: 0; color: var(--helper-heading); font-size: var(--type-6); font-weight: var(--weight-bold); letter-spacing: -.03em; line-height: 1.2; }
   .section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-3); margin: var(--space-6) 0 var(--space-2); }
   .section-head h2 { margin: 0; }
-  h2 { margin: var(--space-6) 0 var(--space-2); color: var(--text-heading); font-size: var(--type-4); font-weight: var(--weight-bold); }
-  strong { color: var(--text-heading); font-size: var(--type-3); font-weight: var(--weight-medium); }
+  h2 { margin: var(--space-6) 0 var(--space-2); color: var(--helper-heading); font-size: var(--type-4); font-weight: var(--weight-bold); }
+  strong { color: var(--helper-heading); font-size: var(--type-3); font-weight: var(--weight-medium); }
   p { margin: 2px 0 0; color: var(--text-muted); line-height: 1.5; }
 
-  .connection { display: grid; gap: var(--space-4); margin-top: var(--space-5); padding: var(--space-4) var(--space-5); border-radius: var(--radius-lg); background: var(--surface-inset); }
-  .connection.ok { background: var(--ok-bg); }
+  .connection { display: grid; gap: var(--space-4); margin-top: var(--space-5); padding: var(--space-4) var(--space-5); border-radius: var(--radius-lg); background: var(--helper-field); }
+  .connection.ok { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 0; background: transparent; }
+  .connection.ok .actions { padding: 0; }
   .connection.warn { background: var(--warn-bg); }
   .state { display: flex; align-items: flex-start; gap: var(--space-3); min-width: 0; color: var(--text-faint); }
   .state :global(svg) { flex: none; margin-top: 1px; }
   .connection.ok .state { color: var(--ok-text); }
   .connection.warn .state { color: var(--warn-text); }
   .connection.ok strong, .connection.warn strong { color: inherit; }
-  .connection.ok p, .connection.warn p { color: inherit; }
+  .connection.warn p { color: inherit; }
   .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); padding-left: calc(22px + var(--space-3)); }
 
   .row { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-4) 0; border-top: 1px solid var(--border-soft); }
@@ -400,31 +385,32 @@
   .pairing strong { font-family: var(--font-code); }
 
   .paused { margin: 0; padding: 0; list-style: none; }
-  .paused li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--border-soft); color: var(--text); font-size: var(--type-3); }
+  .paused li { overflow-wrap: anywhere; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--border-soft); color: var(--text); font-size: var(--type-3); }
 
-  .btn { display: inline-flex; min-height: var(--control-h-md); align-items: center; justify-content: center; border: 1px solid var(--button-secondary-border); border-radius: var(--control-radius); padding: 0 var(--control-px-md); color: var(--text-heading); background: var(--button-secondary-bg); box-shadow: var(--button-secondary-shadow); font: var(--control-weight) var(--type-2) var(--font-ui); text-decoration: none; white-space: nowrap; cursor: pointer; transition: var(--control-transition); }
+  .btn { display: inline-flex; min-height: var(--control-h-md); align-items: center; justify-content: center; border: 1px solid var(--button-secondary-border); border-radius: var(--control-radius); padding: 0 var(--control-px-md); color: var(--helper-heading); background: var(--button-secondary-bg); box-shadow: var(--button-secondary-shadow); font: var(--control-weight) var(--type-2) var(--font-ui); text-decoration: none; white-space: nowrap; cursor: pointer; transition: var(--control-transition); }
   .btn:hover { background: var(--button-secondary-hover-bg); }
   .btn:active { transform: var(--control-press); }
   .btn:disabled { cursor: wait; opacity: var(--control-disabled); }
-  .btn.primary { border-color: transparent; color: var(--on-accent); background: var(--accent); box-shadow: var(--button-shadow); }
-  .btn.primary:hover { background: var(--accent-hover); }
+  .btn.primary { border-color: transparent; color: var(--helper-action-text); background: var(--helper-action); box-shadow: none; }
+  .btn.primary:hover { background: var(--gold); }
   .btn.small { min-height: var(--control-h-sm); padding: 0 var(--control-px-sm); }
 
   .status { margin: var(--space-4) 0 0; color: var(--accent); font-weight: var(--weight-bold); animation: rise .24s ease, leave .4s ease 6s forwards; }
   @keyframes leave { to { opacity: 0; visibility: hidden; } }
   @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
 
-  .links { margin: 0; padding: 0; list-style: none; }
-  .links li { display: grid; gap: var(--space-1); padding: var(--space-3) 0; border-top: 1px solid var(--border-soft); }
+  .links { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: var(--space-3) var(--space-4); margin: 0; padding: var(--space-3) 0 0; border-top: 1px solid var(--border-soft); list-style: none; }
+  .links li:has(.hint) { grid-column: 1 / -1; }
   .links a { justify-self: start; color: var(--accent-link); font-size: var(--type-3); font-weight: var(--weight-medium); }
-  .links .hint { color: var(--text-muted); }
+  .links .hint { display: inline-block; margin-left: var(--space-2); color: var(--text-muted); font-size: var(--type-2); }
 
-  .version { margin-top: var(--space-6); color: var(--text-faint); font-size: var(--type-2); }
-  kbd { border-radius: var(--radius-sm); padding: 2px 6px; background: var(--surface-inset); color: var(--text-2); font: var(--weight-medium) var(--type-1) var(--font-code); }
 
   @media (max-width: 600px) {
     .options { margin: 0; padding: var(--space-5) var(--space-4); border-radius: 0; box-shadow: none; }
-    .row { flex-wrap: wrap; }
+    .row, .section-head { flex-wrap: wrap; }
+    h1 { font-size: var(--type-5); }
+    .btn { white-space: normal; }
+    .links .hint { display: block; margin: var(--space-1) 0 0; }
     .pairing .copy { flex-basis: 100%; }
   }
 </style>

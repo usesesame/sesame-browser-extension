@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url'
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const source = join(root, 'design', 'tokens.css')
 const target = join(root, 'src', 'content', 'overlay-tokens.ts')
-const DESKTOP_TOKENS_COMMIT = '196eaaf55e536d023d959e7e8f5ec1cb2c448fef'
-const DESKTOP_TOKENS_SHA256 = '5161158bc1b6fd8e9b7b3d864a319c9426ef36dd95f894b8e3d497dda177c754'
+const DESKTOP_TOKENS_COMMIT = 'a99f52b8d5fe7f34938a3ce6d95a29481dd33449'
+const DESKTOP_TOKENS_SHA256 = 'f9f0937aa9dd860e02ed94e97ebee37e9928563e35e9925318f93a4101e78a3d'
 const OVERLAY_TOKENS = [
   'font-ui',
   'font-display',
@@ -29,6 +29,7 @@ const OVERLAY_TOKENS = [
   'button-secondary-bg',
   'button-secondary-hover-bg',
   'on-accent',
+  'ok-text',
   'gold',
   'gold-soft-bg',
   'gold-mark-text',

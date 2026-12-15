@@ -1,10 +1,8 @@
+export const FILLED = 'Filled!'
+
 export function fillMatchExplanation(value: unknown): string | null {
-  if (value === 'exact') return 'Filled. The saved login matches this site exactly.'
-  if (value === 'wwwAlias') {
-    return 'Filled. The saved login matches this site through its single www address.'
-  }
-  if (value === 'site') {
-    return 'Filled. The saved login is for another address on this site and is set to work across the whole site.'
-  }
+  if (value === 'exact') return FILLED
+  if (value === 'wwwAlias') return 'Filled using a www match.'
+  if (value === 'site') return 'Filled using the whole site rule.'
   return null
 }

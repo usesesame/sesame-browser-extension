@@ -5,14 +5,14 @@
     setHostname, setPageDiagnostic,
   } from './states/store'
   import type { OneTimeCodeKind } from '../content/one-time-code'
-  import { fillMatchExplanation } from '../shared/fill-match'
+  import { FILLED, fillMatchExplanation } from '../shared/fill-match'
   import { lookalikeWarningForResult } from '../shared/lookalike-warning'
   import { oneTimeCodeSecondsMessage } from '../shared/one-time-code-copy'
   import { normalizeFillOrigin } from '../protocol/native'
   import { REGISTRATION_CHOICES, registrationChoiceStyle } from '../shared/password-choices'
   import { GENERATED_MESSAGES, acceptMessage, generatedMessage, type PendingKindView } from './generated-messages'
   import { pageSurfaceView, type PageKind } from './page-surfaces'
-  import { SAVE_MESSAGES, noFillableLoginMessage } from './login-messages'
+  import { FILL_MESSAGES, IDENTITY_MESSAGES, SAVE_MESSAGES, cardError, codeError, noFillableLoginMessage } from './login-messages'
   import { createRevisionGate } from './pending-revision'
   import {
     CHECKING_PRESENTATION, CONNECTION_RESPONSE_TIMEOUT_MS, DESKTOP_RELEASES_URL, presentConnection, type ConnectionPresentation,
@@ -22,6 +22,7 @@
   } from '../permissions/inline-access'
   import Header from './components/Header.svelte'
   import StatusCard from './components/StatusCard.svelte'
+  import Shortcuts from '../shared/Shortcuts.svelte'
   import { SESAME_LINKS } from '../shared/links'
   import FillButton from './components/FillButton.svelte'
   import Diagnostics from './components/Diagnostics.svelte'
@@ -30,65 +31,12 @@
   const POPUP_RESPONSE_TIMEOUT_MS = CONNECTION_RESPONSE_TIMEOUT_MS
   const PAGE_CHECK_TIMEOUT_MS = 6_000
 
-  const FILL_MESSAGES: Record<string, string> = {
-    'approval-declined': 'Nothing was filled. The request was declined in Sesame.',
-    'approval-timeout': 'The approval expired. Choose Fill to try again.',
-    'approval-unavailable': 'Sesame could not show the approval. Bring the desktop app forward and retry.',
-    'cancelled': 'The request was cancelled. Nothing was filled.',
-    'desktop-unavailable': 'Keep Sesame open, then try again.',
-    'field-write-failed': 'This site blocked the field update. Nothing was submitted.',
-    'fill-in-progress': 'A fill request is already open.',
-    'fill-unavailable': 'Filling is unavailable in this desktop build.',
-    'host-disconnected': 'The desktop connection closed. Keep Sesame open and retry.',
-    'host-not-found': 'Open the Sesame desktop app, then retry.',
-    'invalid-response': 'Sesame returned an invalid fill response. Update or restart the app.',
-    'invalid-selection': 'That login is no longer available. Try again.',
-    'multiple-matches': 'More than one login form was found. Sesame did not guess.',
-    'no-match': 'No saved login matches this exact site. Check that Sesame is unlocked, then try again.',
-    'no-fields': 'No sign-in fields to fill on this page.',
-    'not-password-change-form': 'This is not a password-change form. Nothing was filled.',
-    'password-change-fill-failed': 'Sesame could not create a new password for this form.',
-    'origin-mismatch': 'The page changed. Open Sesame again to retry.',
-    'page-changed': 'The active tab or site changed. Nothing was filled.',
-    'page-restricted': 'This page cannot be filled.',
-    'protocol-mismatch': 'The Sesame desktop app needs an update to fill this login.',
-    'signup-or-password-change': 'This looks like signup or password change. Sesame did not fill it.',
-    'stale-document': 'The page reloaded while you approved. Nothing was filled.',
-    'stale-request': 'That approval request expired. Choose Fill to try again.',
-    'timeout': 'The desktop approval did not answer in time. Try again.',
-    'vault-locked': 'Unlock your vault in the Sesame desktop app.',
-  }
-
   interface PageState {
     kind: PageKind
     code: string
     hostname: string
     hasUsernameField: boolean
     hasPasswordField: boolean
-  }
-
-  const IDENTITY_FIELD_LABELS: Record<string, string> = {
-    fullName: 'name', email: 'email', phone: 'phone', addressLine1: 'address', addressLine2: 'address',
-    city: 'city', region: 'region', postalCode: 'postal code', country: 'country',
-  }
-
-  const IDENTITY_MESSAGES: Record<string, string> = {
-    'approval-declined': 'Nothing was filled. The request was declined in Sesame.',
-    'approval-timeout': 'The approval expired. Choose Fill identity to try again.',
-    'approval-unavailable': 'Sesame could not show the approval. Bring the desktop app forward and retry.',
-    'cancelled': 'The request was cancelled. Nothing was filled.',
-    'desktop-unavailable': 'Keep Sesame open, then try again.',
-    'field-write-failed': 'This site blocked the field update. Nothing was submitted.',
-    'fill-in-progress': 'A fill request is already open.',
-    'host-disconnected': 'The desktop connection closed. Keep Sesame open and retry.',
-    'invalid-response': 'Sesame returned an invalid response. Update or restart the app.',
-    'no-match': 'No saved identity is available. Add one in Sesame.',
-    'no-fields': 'No identity fields to fill on this page.',
-    'origin-mismatch': 'The page changed. Open Sesame again to retry.',
-    'page-changed': 'The active tab or site changed. Nothing was filled.',
-    'page-restricted': 'This page cannot be filled.',
-    'stale-document': 'The page reloaded while you approved. Nothing was filled.',
-    'vault-locked': 'Unlock your vault in the Sesame desktop app.',
   }
 
   let page: PageState = { kind: 'checking', code: 'checking', hostname: '', hasUsernameField: false, hasPasswordField: false }
@@ -113,7 +61,6 @@
   let connection: ConnectionPresentation = CHECKING_PRESENTATION
   let checkingDesktop = false
   let refreshing = false
-  let reconnectScheduled = false
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
   let fillWorking = false
   let desktopOpening = false
@@ -138,7 +85,6 @@
 
   function scheduleReconnect() {
     if (reconnectTimer) clearTimeout(reconnectTimer)
-    reconnectScheduled = true
     reconnectTimer = setTimeout(() => { void checkDesktop(true) }, RECONNECT_DELAY_MS)
   }
 
@@ -147,7 +93,6 @@
     checkingDesktop = true
     if (reconnectTimer) clearTimeout(reconnectTimer)
     reconnectTimer = null
-    reconnectScheduled = false
     if (!automatic) setChecking()
     try {
       const response = await withTimeout(chrome.runtime.sendMessage({ type: 'sesame:connect', force: !automatic }), POPUP_RESPONSE_TIMEOUT_MS)
@@ -196,10 +141,16 @@
     }
   }
 
+  function pageActionLabel(state: string, action: string): string {
+    if (state === 'desktop-locked') return `Unlock and ${action.toLowerCase()}`
+    if (state === 'desktop-offline') return `Open Sesame and ${action.toLowerCase()}`
+    return action
+  }
+
   function waitingForDesktopMessage(): string {
     if (desktopState === 'desktop-offline') return 'Opening Sesame…'
-    if (desktopState === 'desktop-locked') return 'Unlock Sesame to continue…'
-    return 'Waiting for approval in Sesame…'
+    if (desktopState === 'desktop-locked') return 'Unlock Sesame…'
+    return 'Waiting for approval…'
   }
 
   async function inspectPage() {
@@ -289,7 +240,6 @@
       if (activeTabId !== null && activeOrigin && !inlineSitePaused) {
         await chrome.scripting.executeScript({ target: { tabId: activeTabId }, files: ['content-overlay.js'] })
       }
-      inlineFeedback = 'Enabled everywhere. Focus a sign-in field, or press Alt+Shift+L for a login or Alt+Shift+F for an identity on Windows and Linux, or Command+Shift+L for a login or Command+Shift+I for an identity on Mac.'
     } catch {
       inlineFeedback = 'Could not enable website access. Reload the extension and try again.'
     } finally {
@@ -307,10 +257,8 @@
       await chrome.runtime.sendMessage({ type: 'sesame:sync-inline-overlay' })
       if (inlineSitePaused) {
         await chrome.scripting.executeScript({ target: { tabId: activeTabId }, func: detachInlineButton })
-        inlineFeedback = 'Sesame is paused on this site.'
       } else {
         await chrome.scripting.executeScript({ target: { tabId: activeTabId }, files: ['content-overlay.js'] })
-        inlineFeedback = 'Sesame is active on this site again.'
       }
     } catch {
       inlineSitePaused = !inlineSitePaused
@@ -329,23 +277,19 @@
   async function openDesktop() {
     if (desktopOpening) return
     desktopOpening = true
-    const locked = desktopState === 'desktop-locked'
-    fillFeedback = locked ? 'Bringing Sesame forward…' : 'Opening Sesame…'
+    fillFeedback = ''
     try {
       const result = await withTimeout(
         chrome.runtime.sendMessage({ type: 'sesame:open-desktop' }),
         POPUP_RESPONSE_TIMEOUT_MS,
       )
       if (result?.state === 'opened') {
-        fillFeedback = locked
-          ? 'Bringing Sesame forward. Unlock it, then return to this page.'
-          : 'Sesame is opening. Unlock it, then return to this page.'
         scheduleReconnect()
       } else {
-        fillFeedback = 'Sesame could not be opened. Start the desktop app once and try again.'
+        fillFeedback = 'Open Sesame from your desktop.'
       }
     } catch {
-      fillFeedback = 'Sesame could not be opened. Start the desktop app once and try again.'
+      fillFeedback = 'Open Sesame from your desktop.'
     } finally {
       desktopOpening = false
     }
@@ -358,7 +302,7 @@
   async function fill() {
     if (fillWorking || !desktopFillAvailable) return
     fillWorking = true
-    fillFeedback = waitingForDesktopMessage()
+    fillFeedback = ''
     const port = chrome.runtime.connect({ name: 'sesame:fill' })
     const result = await new Promise<any>((resolve) => {
       let settled = false
@@ -375,34 +319,27 @@
     if (desktopState !== 'ready') void checkDesktop(true)
     if (result?.state === 'filled') {
       if (activeTabId !== null) await armSave(activeTabId)
-      fillFeedback = fillMatchExplanation(result.matchKind)
-        ?? (result.usernameFilled && result.passwordFilled
-          ? 'Username and password filled. Review the page before signing in.'
-          : 'Sign-in field filled. Review the page before continuing.')
+      fillFeedback = fillMatchExplanation(result.matchKind) ?? FILLED
     } else {
       fillFeedback = unavailableFillMessage(result)
     }
   }
 
   function unavailableFillMessage(result: any): string {
-    if (result?.surface === 'totp') {
-      if (result?.code === 'no-match') return 'No one-time code is available for this site.'
-      if (result?.code === 'protocol-mismatch') return 'The Sesame desktop app needs an update to fill this code.'
-      return FILL_MESSAGES[result?.code] ?? 'The code fill request could not be completed.'
-    }
+    if (result?.surface === 'totp') return codeError(result?.code)
     if (result?.surface === 'change' || result?.surface === 'create') {
       return lookalikeWarningForResult(result) ?? generatedMessage(result)
     }
     return lookalikeWarningForResult(result)
       ?? (result?.code === 'no-match' && page.hostname
         ? noFillableLoginMessage(page.hostname)
-        : FILL_MESSAGES[result?.code] ?? 'The fill request could not be completed.')
+        : FILL_MESSAGES[result?.code] ?? 'Sesame could not fill this form.')
   }
 
   async function fillIdentity() {
     if (identityWorking || !desktopFillAvailable || identityFields.length === 0) return
     identityWorking = true
-    identityFeedback = waitingForDesktopMessage()
+    identityFeedback = ''
     const port = chrome.runtime.connect({ name: 'sesame:identity-fill' })
     const result = await new Promise<any>((resolve) => {
       let settled = false
@@ -418,14 +355,14 @@
     identityWorking = false
     if (desktopState !== 'ready') void checkDesktop(true)
     identityFeedback = result?.ok === true
-      ? `Filled ${result.filledFields.map((field: string) => IDENTITY_FIELD_LABELS[field] ?? field).join(', ')}. Review the page before continuing.`
-      : IDENTITY_MESSAGES[result?.code] ?? 'The fill request could not be completed.'
+      ? 'Identity filled.'
+      : IDENTITY_MESSAGES[result?.code] ?? 'Sesame could not fill this form.'
   }
 
   async function fillCard() {
     if (cardWorking || !desktopFillAvailable || cardFields.length === 0) return
     cardWorking = true
-    cardFeedback = waitingForDesktopMessage()
+    cardFeedback = ''
     const port = chrome.runtime.connect({ name: 'sesame:card-fill' })
     const result = await new Promise<any>((resolve) => {
       let settled = false
@@ -436,21 +373,13 @@
     })
     cardWorking = false
     if (desktopState !== 'ready') void checkDesktop(true)
-    cardFeedback = result?.ok === true
-      ? 'Card fields filled. Review the page before paying.'
-      : result?.code === 'card-suggestions-disabled'
-        ? 'Card suggestions are disabled in the extension settings.'
-        : result?.code === 'insecure-page'
-          ? 'Cards are never filled on HTTP pages.'
-          : result?.code === 'untrusted-frame'
-            ? 'Cards are filled only on this page or in Stripe payment frames.'
-            : IDENTITY_MESSAGES[result?.code] ?? 'The card fill request could not be completed.'
+    cardFeedback = result?.ok === true ? 'Card filled.' : cardError(result?.code)
   }
 
   async function fillCode() {
     if (codeWorking || !desktopFillAvailable || codeKind === null) return
     codeWorking = true
-    codeFeedback = waitingForDesktopMessage()
+    codeFeedback = ''
     try {
       const port = chrome.runtime.connect({ name: 'sesame:totp-fill' })
       const result = await new Promise<any>((resolve) => {
@@ -472,12 +401,10 @@
         codeKind = null
         codeFeedback = secondsMessage
       } else {
-        codeFeedback = result?.code === 'protocol-mismatch'
-          ? 'The Sesame desktop app needs an update to fill this code.'
-          : FILL_MESSAGES[result?.code] ?? 'The code fill request could not be completed.'
+        codeFeedback = codeError(result?.code)
       }
     } catch {
-      codeFeedback = 'The code fill request could not be completed.'
+      codeFeedback = 'Sesame could not fill the code.'
     } finally {
       codeWorking = false
     }
@@ -507,8 +434,12 @@
     try {
       const result = await runGenerated('sesame:create-password')
       if (desktopState !== 'ready') void checkDesktop(true)
-      if (result?.state === 'created') setPendingKind('new')
-      fillFeedback = generatedMessage(result)
+      if (result?.state === 'created') {
+        setPendingKind('new')
+        fillFeedback = ''
+      } else {
+        fillFeedback = generatedMessage(result)
+      }
     } catch {
       fillFeedback = generatedMessage(null)
     } finally {
@@ -524,8 +455,12 @@
     try {
       const result = await runGenerated('sesame:change-password')
       if (desktopState !== 'ready') void checkDesktop(true)
-      if (result?.state === 'changed') setPendingKind('change')
-      fillFeedback = lookalikeWarningForResult(result) ?? generatedMessage(result)
+      if (result?.state === 'changed' && !lookalikeWarningForResult(result)) {
+        setPendingKind('change')
+        fillFeedback = ''
+      } else {
+        fillFeedback = lookalikeWarningForResult(result) ?? generatedMessage(result)
+      }
     } catch {
       fillFeedback = generatedMessage(null)
     } finally {
@@ -553,7 +488,7 @@
     const kind = pendingKind
     const tabId = activeTabId
     if (desktopState === 'desktop-offline') pendingFeedback = 'Opening Sesame…'
-    else if (desktopState === 'desktop-locked') pendingFeedback = 'Unlock Sesame to continue…'
+    else if (desktopState === 'desktop-locked') pendingFeedback = 'Unlock Sesame…'
     try {
       const port = chrome.runtime.connect({ name: 'sesame:pending-accept' })
       const response = await new Promise<any>((resolve) => {
@@ -629,7 +564,7 @@
   async function saveLogin() {
     if (saveWorking || activeTabId === null || !saveArmed) return
     saveWorking = true
-    saveFeedback = 'Waiting for approval in Sesame…'
+    saveFeedback = ''
     try {
       await chrome.scripting.executeScript({ target: { tabId: activeTabId }, files: ['content.js'] })
       const [injection] = await chrome.scripting.executeScript({
@@ -639,7 +574,7 @@
       const outcome = normalizeSaveOutcome(injection?.result)
       if (outcome.ok) {
         saveArmed = false
-        saveFeedback = 'Login saved in Sesame.'
+        saveFeedback = 'Login saved.'
       } else {
         saveFeedback = SAVE_MESSAGES[outcome.code] ?? 'Sesame could not save this login.'
       }
@@ -678,21 +613,24 @@
   }
 
   function pagePresentation(current: PageState) {
-    if (current.kind === 'checking') return { title: 'Checking this page', message: 'Looking only for visible sign-in fields.', badge: 'Checking', tone: 'neutral' as const }
-    if (current.kind === 'restricted') return { title: 'Browser page', message: 'Sesame cannot fill on this page.', badge: 'Unavailable', tone: 'warning' as const }
-    if (current.kind === 'unchecked') return { title: current.hostname || 'This page', message: 'Sesame could not finish checking this page. Choose the refresh button to check it again.', badge: 'Not checked', tone: 'warning' as const }
-    if (current.kind === 'password-change') return { title: current.hostname || 'This page', message: 'Sesame fills your current password and saves a new one in the desktop app.', badge: 'Change form', tone: 'success' as const }
-    if (current.kind === 'ambiguous') return { title: current.hostname || 'This page', message: 'More than one password surface is visible. Sesame did not guess.', badge: 'Ambiguous', tone: 'warning' as const }
-    if (current.kind === 'registration') return { title: current.hostname || 'This page', message: 'Sesame creates a login in the desktop app and fills your email and password here.', badge: 'Registration', tone: 'success' as const }
-    if (current.kind === 'login') return { title: current.hostname || 'This page', message: current.hasUsernameField ? 'Username and password fields were found.' : 'A password field was found.', badge: 'Sign-in', tone: 'success' as const }
-    if (current.kind === 'username') return { title: current.hostname || 'This page', message: 'A possible username field was found.', badge: 'Username', tone: 'neutral' as const }
-    return { title: current.hostname || 'This page', message: 'No visible sign-in fields were found.', badge: 'No form', tone: 'neutral' as const }
+    if (current.kind === 'checking') return { title: 'Checking this page', message: '', badge: 'Checking', tone: 'neutral' as const }
+    if (current.kind === 'restricted') return { title: 'Browser page', message: '', badge: 'Unavailable', tone: 'warning' as const }
+    if (current.kind === 'unchecked') return { title: current.hostname || 'This page', message: 'Refresh to check this page again.', badge: 'Not checked', tone: 'warning' as const }
+    if (current.kind === 'password-change') return { title: current.hostname || 'This page', message: 'Sesame fills your current password and creates a new one.', badge: 'Change form', tone: 'success' as const }
+    if (current.kind === 'ambiguous') return { title: current.hostname || 'This page', message: 'More than one password form is visible.', badge: 'Ambiguous', tone: 'warning' as const }
+    if (current.kind === 'registration') return { title: current.hostname || 'This page', message: 'Sesame saves the new login in the desktop app.', badge: 'Registration', tone: 'success' as const }
+    if (current.kind === 'login') return { title: current.hostname || 'This page', message: '', badge: 'Sign-in', tone: 'success' as const }
+    if (current.kind === 'username') return { title: current.hostname || 'This page', message: '', badge: 'Username', tone: 'neutral' as const }
+    return { title: current.hostname || 'This page', message: 'No visible sign-in fields were found.', badge: '', tone: 'neutral' as const }
   }
 
   $: phase = $popupState.phase
+  $: subtitle = phase.name === 'ready' ? 'Connected'
+    : phase.name === 'desktop-locked' ? 'Locked'
+      : phase.name === 'desktop-offline' ? 'Desktop closed'
+        : phase.name === 'unavailable' ? '' : 'Connecting…'
   $: pageCard = pagePresentation(page)
   $: pageFillable = page.kind === 'login' || page.kind === 'username'
-  $: statusOffersSupport = phase.name === 'unavailable' || phase.name === 'desktop-offline' || phase.name === 'desktop-locked'
   $: hasPageAction = Boolean(pendingKind) || page.kind === 'registration' || page.kind === 'password-change' || pageFillable || identityFields.length > 0 || cardFields.length > 0 || codeKind !== null
   $: desktopNeedsRecovery = desktopState === 'unavailable'
   $: desktopNeedsOpening = desktopNeedsRecovery || ((desktopState === 'desktop-offline' || desktopState === 'desktop-locked') && !hasPageAction)
@@ -715,44 +653,19 @@
                   : saveArmed
                     ? 'save'
                     : 'none'
-  $: retryNote = reconnectScheduled ? 'Trying the desktop connection again while this window is open.' : ''
 </script>
 
 <main>
-  <Header subtitle={$popupState.hostname ? `for ${$popupState.hostname}` : ''} {refreshing} onRefresh={refreshAll} onOpenSettings={openSettings} />
+  <Header {subtitle} connected={phase.name === 'ready'} {refreshing} onRefresh={refreshAll} onOpenSettings={openSettings} />
 
-  {#if phase.name === 'initial' || phase.name === 'checking'}
-    <StatusCard title="Finding the desktop app" message="Checking the private connection on this device." />
-  {:else if phase.name === 'unavailable'}
-    <StatusCard title={phase.title} message={phase.message} note={retryNote} helpUrl={SESAME_LINKS.support} tone="warning" />
-  {:else if phase.name === 'desktop-offline'}
-    <StatusCard title={phase.title} message={phase.message} note={retryNote} helpUrl={SESAME_LINKS.support} tone="warning" />
-  {:else if phase.name === 'desktop-locked'}
-    <StatusCard title={phase.title} message={phase.message} note={retryNote} helpUrl={SESAME_LINKS.support} tone="warning" />
-  {:else if phase.name === 'ready'}
-    <StatusCard title="Connected" message="Sesame asks for approval in the desktop app for every fill." tone="success" />
+  {#if phase.name === 'unavailable'}
+    <StatusCard title={phase.title} message={phase.message} />
   {/if}
 
   <section class="page-context" class:success={pageCard.tone === 'success'} class:warning={pageCard.tone === 'warning'} aria-live="polite">
-    <div><strong>{pageCard.title}</strong><p>{pageCard.message}</p></div>
-    <span class="page-badge">{pageCard.badge}</span>
+    <div><strong>{pageCard.title}</strong>{#if pageCard.message}<p>{pageCard.message}</p>{/if}</div>
+    {#if pageCard.badge}<span class="page-badge">{pageCard.badge}</span>{/if}
   </section>
-
-  {#if !inlineGlobalEnabled}
-    <section class="inline-access">
-      <div><strong>Show Sesame on login fields</strong><p>{inlineLegacyAccess ? 'Upgrade the older site-by-site setup with one approval.' : 'Enable once for every HTTPS website. No site-by-site setup.'}</p></div>
-      <button type="button" disabled={inlineWorking} on:click={enableInlineEverywhere}>{inlineWorking ? 'Enabling…' : 'Enable'}</button>
-      {#if inlineFeedback}<p class="inline-feedback" role="status">{inlineFeedback}</p>{/if}
-    </section>
-  {:else}
-    <section class="inline-access active-everywhere">
-      <div><strong>{inlineSitePaused ? 'Inline control paused here' : 'Available on login fields'}</strong><p>{inlineSitePaused ? 'Keyboard and popup filling still work here.' : 'Focus a field, or press Alt+Shift+L for a login or Alt+Shift+F for an identity on Windows and Linux, or Command+Shift+L for a login or Command+Shift+I for an identity on Mac.'}</p></div>
-      {#if activeOrigin}
-        <button type="button" class:enabled={!inlineSitePaused} disabled={inlineWorking} on:click={toggleSitePause}>{inlineSitePaused ? 'Resume' : 'Pause here'}</button>
-      {/if}
-      {#if inlineFeedback}<p class="inline-feedback" role="status">{inlineFeedback}</p>{/if}
-    </section>
-  {/if}
 
   {#if !desktopNeedsRecovery && pendingKind}
     <section class="pending-password" aria-live="polite">
@@ -770,15 +683,15 @@
         </select>
       </label>
       {#if page.kind === 'registration'}
-        <button class="generate-button" type="button" disabled={registrationWorking || !desktopFillAvailable} on:click={createPassword}>{registrationWorking ? 'Creating…' : 'Create password'}</button>
+        <button class="generate-button" type="button" disabled={registrationWorking || !desktopFillAvailable} on:click={createPassword}>{registrationWorking ? 'Creating…' : pageActionLabel(desktopState, 'Create password')}</button>
       {:else}
-        <button class="generate-button" type="button" disabled={changeWorking || !desktopFillAvailable} on:click={changePassword}>{changeWorking ? 'Creating…' : 'Change password'}</button>
+        <button class="generate-button" type="button" disabled={changeWorking || !desktopFillAvailable} on:click={changePassword}>{changeWorking ? 'Creating…' : pageActionLabel(desktopState, 'Change password')}</button>
       {/if}
     </div>
   {/if}
   {#if pendingFeedback}<p class="fill-feedback" role="status">{pendingFeedback}</p>{/if}
   {#if saveArmed}
-    <FillButton onClick={saveLogin} loading={saveWorking} loadingLabel="Saving…" label="Save this login" secondary={primaryAction !== 'save'} />
+    <FillButton onClick={saveLogin} loading={saveWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Save this login')} secondary={primaryAction !== 'save'} />
   {/if}
   {#if saveFeedback}<p class="fill-feedback" role="status">{saveFeedback}</p>{/if}
   {#if desktopNeedsOpening}
@@ -799,54 +712,78 @@
       <FillButton onClick={refreshAll} disabled={refreshing} loading={refreshing} loadingLabel="Checking…" label={connection.actionLabel} secondary={primaryAction !== 'connection'} />
     {/if}
   {:else if pageFillable}
-    <FillButton onClick={fill} disabled={!desktopFillAvailable} loading={fillWorking} label={page.kind === 'username' ? 'Fill username' : 'Fill login'} secondary={primaryAction !== 'login'} />
+    <FillButton onClick={fill} disabled={!desktopFillAvailable} loading={fillWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, page.kind === 'username' ? 'Fill username' : 'Fill login')} secondary={primaryAction !== 'login'} />
   {/if}
   {#if fillFeedback}<p class="fill-feedback" role="status">{fillFeedback}</p>{/if}
 
   {#if !desktopNeedsRecovery && identityFields.length > 0}
-    <FillButton onClick={fillIdentity} disabled={!desktopFillAvailable} loading={identityWorking} loadingLabel="Waiting for approval…" label="Fill identity" secondary={primaryAction !== 'identity'} />
+    <FillButton onClick={fillIdentity} disabled={!desktopFillAvailable} loading={identityWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Fill identity')} secondary={primaryAction !== 'identity'} />
   {/if}
   {#if identityFeedback}<p class="fill-feedback" role="status">{identityFeedback}</p>{/if}
 
   {#if !desktopNeedsRecovery && cardFields.length > 0}
-    <FillButton onClick={fillCard} disabled={!desktopFillAvailable} loading={cardWorking} loadingLabel="Waiting for approval…" label="Fill card" secondary={primaryAction !== 'card'} />
+    <FillButton onClick={fillCard} disabled={!desktopFillAvailable} loading={cardWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Fill card')} secondary={primaryAction !== 'card'} />
   {/if}
   {#if cardFeedback}<p class="fill-feedback" role="status">{cardFeedback}</p>{/if}
 
   {#if !desktopNeedsRecovery && codeKind !== null}
-    <FillButton onClick={fillCode} disabled={!desktopFillAvailable} loading={codeWorking} loadingLabel="Waiting for approval…" label="Fill code" secondary={primaryAction !== 'code'} />
+    <FillButton onClick={fillCode} disabled={!desktopFillAvailable} loading={codeWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Fill code')} secondary={primaryAction !== 'code'} />
   {/if}
   {#if codeFeedback}<p class="fill-feedback" role="status">{codeFeedback}</p>{/if}
 
-  <Diagnostics diagnostic={$popupState.diagnostic} pageDiagnostic={$popupState.pageDiagnostic} />
+  <section class="inline-access">
+    {#if !inlineGlobalEnabled}
+      <div>
+        <strong>Show Sesame on login fields</strong>
+        <p>{inlineLegacyAccess ? 'Expand access to all HTTPS sites.' : 'This allows access to all HTTPS sites.'}</p>
+      </div>
+      <button type="button" disabled={inlineWorking} on:click={enableInlineEverywhere}>{inlineWorking ? 'Enabling…' : 'Enable'}</button>
+    {:else}
+      <strong role="status">{inlineSitePaused ? 'Paused on this site' : 'Available on login fields'}</strong>
+      {#if activeOrigin}
+        <button type="button" disabled={inlineWorking} on:click={toggleSitePause}>{inlineSitePaused ? 'Resume' : 'Pause here'}</button>
+      {/if}
+    {/if}
+    {#if inlineFeedback}<p class="inline-feedback" role="status">{inlineFeedback}</p>{/if}
+  </section>
+
+  <details class="shortcuts">
+    <summary>Keyboard shortcuts</summary>
+    <Shortcuts />
+  </details>
+  {#if phase.name === 'unavailable'}
+    <Diagnostics diagnostic={$popupState.diagnostic} pageDiagnostic={$popupState.pageDiagnostic} />
+  {/if}
   <footer>
-    <span>Version {chrome.runtime.getManifest().version}</span>
     <nav aria-label="Help">
-      {#if !statusOffersSupport}<a href={SESAME_LINKS.support} target="_blank" rel="noopener noreferrer">Support</a>{/if}
+      <a href={SESAME_LINKS.support} target="_blank" rel="noopener noreferrer">Support</a>
       <a href={SESAME_LINKS.privacy} target="_blank" rel="noopener noreferrer">Privacy</a>
     </nav>
   </footer>
 </main>
 
 <style>
-  main { padding: 14px; background: var(--bg); }
-  .page-context { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; margin: 10px 0; padding: 11px; border: 0; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-raised); }
-  .page-context strong { display: block; overflow: hidden; font-family: var(--font-display); font-size: var(--type-3); font-weight: var(--weight-regular); text-overflow: ellipsis; white-space: nowrap; }
+  main { padding: var(--space-4); }
+  .page-context { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; margin: 10px 0; padding: 11px; border: 0; border-radius: var(--radius-lg); background: var(--helper-panel); }
+  .page-context strong { display: block; overflow-wrap: anywhere; font-size: var(--type-3); font-weight: var(--weight-bold); }
   .page-context p, .inline-access p, .fill-feedback { margin: 2px 0 0; color: var(--text-muted); font-size: var(--type-2); line-height: 1.45; }
-  .page-badge { max-width: 84px; padding: 4px 7px; border-radius: var(--radius-pill); color: var(--text-muted); background: var(--surface-inset); font-size: var(--type-1); font-weight: var(--weight-bold); text-align: center; }
-  .page-context.success .page-badge { color: var(--accent); background: var(--tint); }
+  .page-badge { max-width: 84px; padding: 4px 7px; border-radius: var(--radius-pill); color: var(--text-muted); background: var(--helper-field); font-size: var(--type-1); font-weight: var(--weight-bold); text-align: center; }
+  .page-context.success .page-badge { color: var(--accent-link); background: var(--tint); }
   .page-context.warning .page-badge { color: var(--warn-text); background: var(--warn-bg); }
-  .inline-access { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; margin-bottom: 10px; padding: 10px 11px; border: 0; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-raised); }
-  .inline-access strong { font-size: var(--type-3); font-weight: var(--weight-bold); }
-  .inline-access > button { min-width: 62px; border: 0; border-radius: var(--radius-pill); padding: 6px 10px; color: var(--text); background: var(--surface-inset); font-size: var(--type-2); font-weight: var(--weight-medium); cursor: pointer; transition: background-color .16s ease, color .16s ease, transform .1s ease; }
+  .inline-access { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; margin-top: var(--space-4); padding-block: var(--space-3); border-block: 1px solid var(--border); }
+  .inline-access strong { font-weight: var(--weight-medium); }
+  .inline-access > button { min-width: 62px; border: 0; border-radius: var(--radius-pill); padding: 6px 10px; color: var(--text); background: var(--button-secondary-bg); font-size: var(--type-2); font-weight: var(--weight-medium); cursor: pointer; transition: background-color .16s ease, color .16s ease, transform .1s ease; }
   .inline-access > button:active { transform: scale(.95); }
-  .inline-access > button.enabled { color: var(--accent); background: var(--tint); }
+  .shortcuts { margin-top: var(--space-3); color: var(--text-muted); }
+  summary { display: flex; align-items: center; gap: var(--space-2); cursor: pointer; list-style: none; }
+  summary::before { content: ''; width: 5px; height: 5px; margin-inline: 3px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+  details[open] summary::before { transform: rotate(45deg); }
   .inline-access > button:disabled { cursor: wait; opacity: .6; }
   .inline-access > button:disabled:active { transform: none; }
   .inline-feedback { grid-column: 1 / -1; }
   .generate-controls { display: grid; gap: var(--space-2); }
   .password-format { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); font-size: var(--type-2); color: var(--text-muted); }
-  .password-format select { min-height: var(--control-h-sm); border: 1px solid var(--border-input); border-radius: var(--radius-sm); padding: 0 var(--space-2); color: var(--text-heading); background: var(--surface); font: var(--weight-medium) var(--type-2) var(--font-ui); cursor: pointer; }
+  .password-format select { min-height: var(--control-h-sm); border: 1px solid var(--border-input); border-radius: var(--radius-sm); padding: 0 var(--space-2); color: var(--helper-heading); background: var(--helper-panel); font: var(--weight-medium) var(--type-2) var(--font-ui); cursor: pointer; }
   .password-format select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .generate-button { width: 100%; min-height: var(--control-h-md); border: 1px solid transparent; border-radius: var(--control-radius); padding: 0 var(--control-px-md); color: var(--on-accent); background: var(--accent); font-weight: var(--control-weight); cursor: pointer; box-shadow: var(--button-shadow); transition: var(--control-transition); }
   .generate-button:hover:not(:disabled) { background: var(--accent-hover); }
@@ -854,10 +791,10 @@
   .pending-password { display: grid; gap: 8px; margin-top: 12px; border-top: 1px solid var(--border); padding-top: 12px; }
   .pending-password p { margin: 0; color: var(--text); font-size: var(--type-3); line-height: 1.45; }
   .generate-button:disabled { cursor: wait; opacity: var(--control-disabled); }
-  .fill-feedback { min-height: 15px; margin: 7px 3px 0; }
-  footer { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; color: var(--text-faint); font-size: var(--type-2); }
+  .fill-feedback { overflow-wrap: anywhere; min-height: 15px; margin: 7px 3px 0; }
+  footer { margin-top: var(--space-4); }
   footer nav { display: flex; gap: var(--space-3); }
   footer a { color: var(--text-muted); text-underline-offset: 2px; }
-  footer a:hover { color: var(--text-heading); }
+  footer a:hover { color: var(--helper-heading); }
   footer a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-sm); }
 </style>

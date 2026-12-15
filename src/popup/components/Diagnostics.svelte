@@ -1,5 +1,6 @@
 <script lang="ts">
   export let diagnostic: Record<string, unknown> | undefined
+  import { SANDBOXED_BROWSER_NOTE } from '../../protocol/connection-presentation'
   import type { PageDiagnostic } from '../states/store'
   import { formatCheckTime, safeDiagnosticText } from '../../protocol/diagnostics'
 
@@ -29,10 +30,12 @@
       <svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
       Connection details
     </summary>
+    {#if diagnostic.code === 'host-not-found'}<p>{SANDBOXED_BROWSER_NOTE}</p>{/if}
     <dl>
       <dt>Result</dt><dd>{String(diagnostic.code ?? 'unknown')}</dd>
       <dt>Last check</dt><dd>{formatCheckTime(diagnostic.checkedAt)}</dd>
       <dt>Response</dt><dd>{typeof diagnostic.latencyMs === 'number' ? `${diagnostic.latencyMs} ms` : 'No response'}</dd>
+      <dt>Version</dt><dd>{chrome.runtime.getManifest().version}</dd>
       <dt>Protocol</dt><dd>{String(diagnostic.protocolVersion ?? 'unknown')}</dd>
       <dt>Page</dt><dd>{pageDiagnostic?.code ?? 'not-checked'}</dd>
     </dl>

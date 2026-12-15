@@ -5,7 +5,7 @@ import { stubVisibilityObserver, trustedClick, visibilityObserver } from './rele
 import { captureShadow, giveInputsLayout } from './overlay-fixtures'
 
 const WARNING =
-  'This page looks like apple.example, a site you saved, but the address is different. Sesame did not fill anything. Check the address bar before you sign in.'
+  'This may be a lookalike of apple.example. Nothing was filled. Check the address bar.'
 
 function visibleLabels(roots: ShadowRoot[]): string[] {
   return roots.flatMap((root) => [...root.querySelectorAll('button')])
@@ -105,7 +105,7 @@ describe('the inline control after a lookalike fill result', () => {
     focusFirstInput()
     await armRelease(roots)
     trustedClick(loginButton(roots))
-    await vi.waitFor(() => expect(statusText(roots)).toBe('No saved login matches this site. Check that Sesame is unlocked, then try again.'))
+    await vi.waitFor(() => expect(statusText(roots)).toBe('No matching login for this site.'))
     expect(statusText(roots)).not.toMatch(/looks like/)
     detach()
   })

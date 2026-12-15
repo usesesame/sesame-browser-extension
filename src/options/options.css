@@ -11,7 +11,7 @@
 body {
   min-height: 100vh;
   margin: 0;
-  background: var(--bg);
+  background: var(--helper-bg);
   color: var(--text);
   font: var(--type-2)/1.5 var(--font-ui);
 }

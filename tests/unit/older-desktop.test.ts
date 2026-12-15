@@ -120,7 +120,7 @@ describe('an older desktop that speaks only protocol 1 and 2', () => {
     expect(requests[0]).toMatchObject({ version: 9, type: 'capabilities' })
   })
 
-  it('tells the user which desktop version to install', async () => {
+  it('requires a desktop with browser pairing', async () => {
     const { browser } = hostBrowser([olderDesktopReply])
     const coordinator = createCoordinator(browser)
 
@@ -129,7 +129,7 @@ describe('an older desktop that speaks only protocol 1 and 2', () => {
     expect(state).toMatchObject({
       state: 'unavailable',
       title: 'Update needed',
-      message: expect.stringContaining('0.3.0'),
+      message: 'Use a desktop version that supports browser pairing.',
       diagnostic: expect.objectContaining({ code: 'protocol-mismatch' }),
     })
     expect(coordinator.state().phase).toEqual({ name: 'failed', code: 'protocol-mismatch' })

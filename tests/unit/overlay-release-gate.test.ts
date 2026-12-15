@@ -64,8 +64,21 @@ function openLogin() {
   return { roots, onFillRequest, detach }
 }
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
 async function settle(ms = 150) {
-  await new Promise((resolve) => setTimeout(resolve, ms))
+  await vi.advanceTimersByTimeAsync(ms)
+}
+
+async function expectArmed(button: HTMLButtonElement) {
+  await settle(100)
+  expect(button.disabled).toBe(false)
 }
 
 describe('the inline release gate', () => {
@@ -127,10 +140,13 @@ describe('the inline release gate', () => {
     const { roots, onFillRequest, detach } = openLogin()
     const button = buttonIn(roots, 'Fill with Sesame')
     visibilityObserver().report({ isVisible: true, isIntersecting: true })
+    await settle(99)
     expect(button.disabled).toBe(true)
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await settle(1)
+    expect(button.disabled).toBe(false)
     trustedClick(button)
-    await vi.waitFor(() => expect(onFillRequest).toHaveBeenCalledTimes(1))
+    await settle(0)
+    expect(onFillRequest).toHaveBeenCalledTimes(1)
     detach()
   })
 
@@ -138,7 +154,7 @@ describe('the inline release gate', () => {
     const { roots, onFillRequest, detach } = openLogin()
     const button = buttonIn(roots, 'Fill with Sesame')
     visibilityObserver().report({ isVisible: true, isIntersecting: true })
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
 
     const popover = document.createElement('div')
     popover.setAttribute('popover', 'manual')
@@ -149,16 +165,18 @@ describe('the inline release gate', () => {
     })
     popover.dispatchEvent(new Event('toggle'))
 
-    await vi.waitFor(() => expect(button.disabled).toBe(true))
+    await settle(0)
+    expect(button.disabled).toBe(true)
     button.click()
     await settle(0)
     expect(onFillRequest).not.toHaveBeenCalled()
 
     popover.remove()
     document.body.dispatchEvent(new Event('toggle'))
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
     trustedClick(button)
-    await vi.waitFor(() => expect(onFillRequest).toHaveBeenCalledTimes(1))
+    await settle(0)
+    expect(onFillRequest).toHaveBeenCalledTimes(1)
     detach()
   })
 
@@ -183,7 +201,8 @@ describe('the inline release gate', () => {
     const { roots, onFillRequest, detach } = openLogin()
     const button = buttonIn(roots, 'Fill with Sesame')
     visibilityObserver().report({ isIntersecting: true })
-    await vi.waitFor(() => expect(button.disabled).toBe(true))
+    await settle(0)
+    expect(button.disabled).toBe(true)
     expect(statusText(roots)).toContain('Use the Sesame popup to fill.')
     button.click()
     await settle(0)
@@ -195,7 +214,7 @@ describe('the inline release gate', () => {
     const { roots, onFillRequest, detach } = openLogin()
     const button = buttonIn(roots, 'Fill with Sesame')
     visibilityObserver().report({ isVisible: true, isIntersecting: true })
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
 
     overlayHost()!.style.setProperty('opacity', '0', 'important')
     trustedClick(button)
@@ -211,7 +230,7 @@ describe('the inline release gate', () => {
     const { roots, onFillRequest, detach } = openLogin()
     const button = buttonIn(roots, 'Fill with Sesame')
     visibilityObserver().report({ isVisible: true, isIntersecting: true })
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
 
     overlayHost()!.style.pointerEvents = 'none'
     trustedClick(button)
@@ -226,7 +245,7 @@ describe('the inline release gate', () => {
     const { roots, onFillRequest, detach } = openLogin()
     const button = buttonIn(roots, 'Fill with Sesame')
     visibilityObserver().report({ isVisible: true, isIntersecting: true })
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
 
     button.click()
     await settle(0)
@@ -239,7 +258,7 @@ describe('the inline release gate', () => {
     const { roots, onFillRequest, detach } = openLogin()
     const button = buttonIn(roots, 'Fill with Sesame')
     visibilityObserver().report({ isVisible: true, isIntersecting: true })
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
 
     const decoy = document.createElement('div')
     document.body.append(decoy)
@@ -257,7 +276,7 @@ describe('the inline release gate', () => {
     const button = buttonIn(roots, 'Fill with Sesame')
     const observer = visibilityObserver()
     observer.report({ isVisible: true, isIntersecting: true })
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
 
     observer.reading = { isVisible: false, isIntersecting: true }
     const cover = document.createElement('div')
@@ -272,9 +291,10 @@ describe('the inline release gate', () => {
 
     observer.reading = { isVisible: true, isIntersecting: true }
     cover.remove()
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
     trustedClick(button)
-    await vi.waitFor(() => expect(onFillRequest).toHaveBeenCalledTimes(1))
+    await settle(0)
+    expect(onFillRequest).toHaveBeenCalledTimes(1)
     detach()
   })
 
@@ -286,7 +306,7 @@ describe('the inline release gate', () => {
     cover.style.cssText = 'position:fixed;inset:0;pointer-events:none'
     document.body.append(cover)
     observer.report({ isVisible: true, isIntersecting: true })
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
 
     observer.reading = { isVisible: false, isIntersecting: true }
     cover.setAttribute('class', 'covering')
@@ -298,7 +318,7 @@ describe('the inline release gate', () => {
 
     observer.reading = { isVisible: true, isIntersecting: true }
     cover.removeAttribute('class')
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
 
     observer.reading = { isVisible: false, isIntersecting: true }
     cover.style.opacity = '1'
@@ -315,7 +335,7 @@ describe('the inline release gate', () => {
     const button = buttonIn(roots, 'Fill with Sesame')
     const observer = visibilityObserver()
     observer.report({ isVisible: true, isIntersecting: true })
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
 
     observer.queue({ isVisible: false, isIntersecting: true })
     trustedClick(button)
@@ -329,7 +349,7 @@ describe('the inline release gate', () => {
     const { roots, detach } = openLogin()
     const button = buttonIn(roots, 'Fill with Sesame')
     visibilityObserver().report({ isVisible: true, isIntersecting: true })
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
 
     overlayHost()!.style.top = '40px'
     await settle(0)
@@ -341,7 +361,7 @@ describe('the inline release gate', () => {
     const { roots, onFillRequest, detach } = openLogin()
     const button = buttonIn(roots, 'Fill with Sesame')
     visibilityObserver().report({ isVisible: true, isIntersecting: true })
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
 
     const host = giveHostCenterLayout()
     const hitPoints: Array<{ x: number; y: number }> = []
@@ -351,7 +371,8 @@ describe('the inline release gate', () => {
     })
     trustedClick(button, { detail: 0, clientX: 0, clientY: 0 })
 
-    await vi.waitFor(() => expect(onFillRequest).toHaveBeenCalledTimes(1))
+    await settle(0)
+    expect(onFillRequest).toHaveBeenCalledTimes(1)
     expect(hitPoints).toEqual([{ x: 160, y: 215 }])
     hitTest.mockRestore()
     detach()
@@ -361,7 +382,7 @@ describe('the inline release gate', () => {
     const { roots, onFillRequest, detach } = openLogin()
     const button = buttonIn(roots, 'Fill with Sesame')
     visibilityObserver().report({ isVisible: true, isIntersecting: true })
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
 
     const host = giveHostCenterLayout()
     const decoy = document.createElement('div')
@@ -383,7 +404,7 @@ describe('the inline release gate', () => {
     const button = buttonIn(roots, 'Fill with Sesame')
     const observer = visibilityObserver()
     observer.report({ isVisible: true, isIntersecting: true })
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
 
     observer.reading = { isVisible: false, isIntersecting: true }
     overlayHost()!.style.setProperty('opacity', '0', 'important')
@@ -393,10 +414,11 @@ describe('the inline release gate', () => {
 
     observer.reading = { isVisible: true, isIntersecting: true }
     overlayHost()!.style.removeProperty('opacity')
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
 
     trustedClick(button)
-    await vi.waitFor(() => expect(onFillRequest).toHaveBeenCalledTimes(1))
+    await settle(0)
+    expect(onFillRequest).toHaveBeenCalledTimes(1)
     detach()
   })
 
@@ -410,7 +432,7 @@ describe('the inline release gate', () => {
     focusFirstInput()
     const create = buttonIn(roots, 'Create password with Sesame')
     visibilityObserver().report({ isVisible: true, isIntersecting: true })
-    await vi.waitFor(() => expect(create.disabled).toBe(false))
+    await expectArmed(create)
 
     overlayHost()!.style.setProperty('opacity', '0', 'important')
     trustedClick(create)
@@ -432,14 +454,15 @@ describe('the inline release gate', () => {
     focusFirstInput()
     const button = buttonIn(roots, 'Fill with Sesame')
     visibilityObserver().report({ isVisible: true, isIntersecting: true })
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
 
     const dismiss = roots.flatMap((root) => [...root.querySelectorAll('button')])
       .find((candidate) => candidate.title === 'Dismiss') as HTMLButtonElement
     dismiss.click()
     await settle(0)
     document.querySelectorAll('input')[1].dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
-    await vi.waitFor(() => expect(overlayHost()?.style.display).toBe('block'))
+    await settle(0)
+    expect(overlayHost()?.style.display).toBe('block')
     await settle(150)
 
     expect(button.disabled).toBe(true)
@@ -448,10 +471,10 @@ describe('the inline release gate', () => {
     expect(onFillRequest).not.toHaveBeenCalled()
 
     visibilityObserver().report({ isVisible: true, isIntersecting: true })
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
     trustedClick(button)
     await settle(0)
-    await vi.waitFor(() => expect(onFillRequest).toHaveBeenCalledTimes(1))
+    expect(onFillRequest).toHaveBeenCalledTimes(1)
     detach()
   })
   it('takes a fresh reading after the click before it releases', async () => {
@@ -459,13 +482,14 @@ describe('the inline release gate', () => {
     const button = buttonIn(roots, 'Fill with Sesame')
     const observer = visibilityObserver()
     observer.report({ isVisible: true, isIntersecting: true })
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
 
     const unobservedBefore = observer.unobserved.length
     trustedClick(button)
     expect(onFillRequest).not.toHaveBeenCalled()
     expect(observer.unobserved.length).toBe(unobservedBefore + 1)
-    await vi.waitFor(() => expect(onFillRequest).toHaveBeenCalledTimes(1))
+    await settle(0)
+    expect(onFillRequest).toHaveBeenCalledTimes(1)
     detach()
   })
 
@@ -474,7 +498,7 @@ describe('the inline release gate', () => {
     const button = buttonIn(roots, 'Fill with Sesame')
     const observer = visibilityObserver()
     observer.report({ isVisible: true, isIntersecting: true })
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
 
     observer.reading = { isVisible: false, isIntersecting: true }
     trustedClick(button)
@@ -489,7 +513,7 @@ describe('the inline release gate', () => {
     const { roots, onFillRequest, detach } = openLogin()
     const button = buttonIn(roots, 'Fill with Sesame')
     visibilityObserver().report({ isVisible: true, isIntersecting: true })
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
 
     trustedClick(button)
     trustedClick(button)
@@ -503,7 +527,7 @@ describe('the inline release gate', () => {
     const button = buttonIn(roots, 'Fill with Sesame')
     const observer = visibilityObserver()
     observer.report({ isVisible: true, isIntersecting: true })
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
 
     observer.observe = () => {}
     trustedClick(button)
@@ -532,7 +556,7 @@ describe('the inline release gate against page styling techniques', () => {
     const opened = openLogin()
     const button = buttonIn(opened.roots, 'Fill with Sesame')
     visibilityObserver().report({ isVisible: true, isIntersecting: true })
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
     return { ...opened, button }
   }
 
@@ -561,7 +585,7 @@ describe('the inline release gate against page styling techniques', () => {
 
     attack(overlayHost()!)
     await settle(300)
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
     trustedClick(button)
     await settle(0)
 
@@ -603,7 +627,7 @@ describe('the inline release gate against page styling techniques', () => {
     const { roots, onFillRequest, button, detach } = await armedLogin()
     document.body.append(popover)
     await settle(150)
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
 
     open()
     trustedClick(button)
@@ -623,7 +647,7 @@ describe('the inline release gate against page styling techniques', () => {
     const { roots, onFillRequest, button, detach } = await armedLogin()
     document.body.append(holder)
     await settle(150)
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
 
     open()
     trustedClick(button)
@@ -641,7 +665,7 @@ describe('the inline release gate against page styling techniques', () => {
     const { roots, onFillRequest, button, detach } = await armedLogin()
     document.body.append(dialog)
     await settle(150)
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await expectArmed(button)
 
     open()
     trustedClick(button)

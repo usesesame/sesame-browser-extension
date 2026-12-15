@@ -15,12 +15,12 @@ describe('setup steps', () => {
 
   it('tells a person without the desktop app to install it', () => {
     const [desktop] = setupSteps('not-granted', { status: 'blocked', code: 'host-not-found' })
-    expect(desktop.detail).toBe('Download and install Sesame, then open it once. A browser installed as a Snap or Flatpak package cannot reach desktop apps, so use one installed from your system packages or from its vendor.')
+    expect(desktop.detail).toBe('Download and install Sesame, then open it once. On Linux, use a browser from your distribution or its vendor instead of Snap or Flatpak.')
   })
 
   it('explains other connection problems on the desktop step', () => {
     const [desktop] = setupSteps('granted', { status: 'blocked', code: 'desktop-unavailable' })
-    expect(desktop.detail).toBe('The browser helper is installed, but the desktop app is not running.')
+    expect(desktop.detail).toBe('Open the desktop app to continue.')
   })
 
   it('moves to website access once the desktop is connected', () => {

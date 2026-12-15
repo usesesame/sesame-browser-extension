@@ -1,5 +1,5 @@
-import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { accessSync, constants, existsSync, statSync } from 'node:fs'
+import { delimiter, isAbsolute, join } from 'node:path'
 import { chromium } from 'playwright-core'
 
 export function findChromiumExecutable(): string {
@@ -18,13 +18,18 @@ export function findChromiumExecutable(): string {
   for (const candidate of candidates) {
     if (existsSync(candidate)) return candidate
   }
-  const discovered = spawnSync(
-    'sh',
-    ['-c', 'command -v chromium chromium-browser'],
-    { encoding: 'utf8' },
-  )
-  const first = discovered.stdout.split('\n').map((line) => line.trim()).find(Boolean)
-  if (first) return first
+  const names = process.platform === 'win32' ? ['chromium.exe'] : ['chromium', 'chromium-browser']
+  for (const dir of (process.env.PATH ?? '').split(delimiter).filter(isAbsolute)) {
+    for (const name of names) {
+      const file = join(dir, name)
+      try {
+        accessSync(file, constants.X_OK)
+        if (statSync(file).isFile()) return file
+      } catch {
+        continue
+      }
+    }
+  }
   throw new Error(
     'No Chromium executable found. Install one or set SESAME_BROWSER_TEST_EXECUTABLE.',
   )

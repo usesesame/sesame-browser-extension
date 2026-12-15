@@ -52,7 +52,7 @@ describe('onboarding readiness', () => {
     expect(view.connection?.action).toBe('open-desktop')
     expect(view.connection?.actionLabel).toBe('Open Sesame')
     expect(view.showConnectionAction).toBe(true)
-    expect(setupSteps('not-granted', desktop)[0].detail).toBe('The browser helper is installed, but the desktop app is not running.')
+    expect(setupSteps('not-granted', desktop)[0].detail).toBe('Open the desktop app to continue.')
   })
 
   it('treats a failed check as not ready with a retry', () => {

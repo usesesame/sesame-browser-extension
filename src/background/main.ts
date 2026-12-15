@@ -17,14 +17,13 @@ import {
   createGeneratedPasswords,
   safePasswordStyle,
 } from './generated-passwords'
-import type { FillContext } from './fill-state'
 import { createMissedResultNotice } from './missed-result'
 import { contentFillFailure, contentFillHandlers, isContentFillType, routeContentFill } from './content-fill'
 import { contentSenderPage } from './tab-context'
 
-const coordinator = createCoordinator(chromeBrowser)
-const saveSession = createSaveSessionController()
 const lastFill = createLastFillTracker()
+const coordinator = createCoordinator(chromeBrowser, lastFill)
+const saveSession = createSaveSessionController()
 const pendingStore = createPendingStore(chrome.storage.session)
 const generatedPasswords = createGeneratedPasswords({
   coordinator,
@@ -122,9 +121,7 @@ chrome.runtime.onStartup.addListener(() => {
   void ensureFillContextMenu(chrome.contextMenus)
 })
 chrome.commands.onCommand.addListener((command) => {
-  void handleExtensionCommand(command, coordinator).then((handled) => {
-    if (handled && command === 'fill-login') recordLastFillResult(coordinator.state())
-  })
+  void handleExtensionCommand(command, coordinator)
 })
 chrome.contextMenus.onClicked.addListener((info, tab) => { void handleFillContextMenuClick(info, tab) })
 void refreshInlineRegistration()
@@ -150,23 +147,6 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   missedResults.forget(tabId)
 })
 
-function recordLastFillResult(result: FillContext): void {
-  const phase = result.phase
-  if (phase.name !== 'complete') return
-  chrome.tabs.query({ active: true, currentWindow: true })
-    .then(([tab]) => {
-      const tabId = tab?.id
-      if (typeof tabId === 'number' && Number.isInteger(tabId)) {
-        lastFill.record(tabId, {
-          usernameFilled: phase.usernameFilled,
-          passwordFilled: phase.passwordFilled,
-          matchKind: phase.matchKind,
-        })
-      }
-    })
-    .catch(() => { /* noop */ })
-}
-
 chrome.runtime.onConnect.addListener((port) => {
   if (port.sender?.id !== chrome.runtime.id || port.sender?.url !== chrome.runtime.getURL('popup.html')) {
     try { port.disconnect() } catch { /* noop */ }
@@ -180,7 +160,6 @@ chrome.runtime.onConnect.addListener((port) => {
       const deliver = popupResultRelay(port)
       coordinator.fillActivePage().then((result) => {
         cachedConnection = undefined
-        recordLastFillResult(result)
         const publicResult = publicFillResult(result)
         void deliver(publicResult, publicResult)
       }).catch(() => {
@@ -338,10 +317,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     routeContentFill(message.type, sender, fromExtensionPage, contentFillHandlers({
       coordinator,
       cardSuggestionsEnabled: async () => (await loadInlineSettings()).cardSuggestionsEnabled === true,
-      loginFinished: (result) => {
-        recordLastFillResult(result)
-        return publicFillResult(result)
-      },
+      loginFinished: publicFillResult,
     })).then((result) => {
       cachedConnection = undefined
       sendResponse(result)

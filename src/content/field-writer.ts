@@ -12,7 +12,11 @@ export type FillOutcome =
 
 export type FillPhase = 'prepare' | 'fill' | 'clear'
 type PendingFill = { token: string; origin: string; mode: 'username-only' | 'password' }
-type IsolatedWorld = typeof globalThis & { __sesamePendingFillV1?: PendingFill }
+type IsolatedWorld = typeof globalThis & {
+  __sesamePendingFillV1?: PendingFill
+  __sesameFocusingInput?: HTMLInputElement
+  __sesameLoginTarget?: WeakSet<HTMLInputElement>
+}
 type Candidate = { field: HTMLInputElement; explicit: boolean }
 type PasswordGroup = { owner: HTMLFormElement | HTMLInputElement; fields: HTMLInputElement[] }
 
@@ -175,7 +179,7 @@ export function fillLoginSurface(
     if (usernameField && credential.username) {
       usernameFilled = setValue(usernameField, credential.username, nativeValueSetter)
     }
-    passwordFilled = setValue(passwordField, credential.password, nativeValueSetter)
+    passwordFilled = setValue(passwordField, credential.password, nativeValueSetter, 'login')
   } finally {
     credential.username = ''
     credential.password = ''
@@ -232,7 +236,7 @@ function fillUsernameOnlySurface(
   const nativeValueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
   if (typeof nativeValueSetter !== 'function') return failure('field-write-failed')
   try {
-    const usernameFilled = setValue(usernameField, credential.username, nativeValueSetter)
+    const usernameFilled = setValue(usernameField, credential.username, nativeValueSetter, 'login')
     return usernameFilled ? success(true, false) : failure('field-write-failed')
   } finally {
     credential.username = ''
@@ -315,18 +319,45 @@ function isUnsafeSurface(value: string): boolean {
   return /sign[\s_-]?up|register|create[\s_-]?(?:account|password)|new[\s_-]?pass|confirm|reset|forgot|change[\s_-]?pass|set[\s_-]?pass/.test(value)
 }
 
-export function setValue(
-  field: HTMLInputElement,
-  value: string,
-  nativeValueSetter: (this: HTMLInputElement, value: string) => void,
-): boolean {
+export function clearLoginTarget() {
+  delete (globalThis as IsolatedWorld).__sesameLoginTarget
+}
+
+export function isLoginTarget(field: HTMLInputElement) {
+  return (globalThis as IsolatedWorld).__sesameLoginTarget?.has(field) === true
+}
+
+export function isFillFocus(field: HTMLInputElement): boolean {
+  return (globalThis as IsolatedWorld).__sesameFocusingInput === field
+}
+
+function focusForFill(field: HTMLInputElement) {
+  const isolated = globalThis as IsolatedWorld
+  isolated.__sesameFocusingInput = field
   try {
     try {
       field.focus({ preventScroll: true })
     } catch {
       field.focus()
     }
+  } finally {
+    delete isolated.__sesameFocusingInput
+  }
+}
+
+export function setValue(
+  field: HTMLInputElement,
+  value: string,
+  nativeValueSetter: (this: HTMLInputElement, value: string) => void,
+  target?: 'login',
+): boolean {
+  try {
+    focusForFill(field)
     nativeValueSetter.call(field, value)
+    if (target === 'login') {
+      const isolated = globalThis as IsolatedWorld
+      isolated.__sesameLoginTarget = new WeakSet([field])
+    }
     const inputEvent = typeof InputEvent === 'function'
       ? new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText' })
       : new Event('input', { bubbles: true, composed: true })

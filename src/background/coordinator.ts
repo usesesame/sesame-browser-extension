@@ -1,4 +1,5 @@
 import { probeNativeHost, requestCardFill, requestChange, requestCreate, requestFill, requestIdentityFill, requestPending, requestTotpCode } from './native-connection'
+import type { LastFillTracker } from './last-fill'
 import { transition, initialFillState, type FillContext } from './fill-state'
 import {
   normalizeFillOutcome,
@@ -151,7 +152,7 @@ interface FillOperation {
   expectedPage?: ExpectedPage
 }
 
-export function createCoordinator(browser: Browser): Coordinator {
+export function createCoordinator(browser: Browser, lastFill?: LastFillTracker): Coordinator {
   let current: FillContext = initialFillState()
   const activeOperations = new Set<ActiveOperation>()
 
@@ -288,7 +289,7 @@ export function createCoordinator(browser: Browser): Coordinator {
         cancelled: () => update({ type: 'cancelled', code: 'cancelled' }),
         busy: () => update({ type: 'failed', code: 'fill-in-progress' }),
         restricted: (aborted) => update({ type: 'failed', code: aborted ? 'cancelled' : 'page-restricted' }),
-      }, (operation) => runFill(browser, { ...operation, expectedPage }, update))
+      }, (operation) => runFill(browser, { ...operation, expectedPage }, update, lastFill))
     },
 
     async changePasswordActivePage(style, externalSignal): Promise<ChangePasswordResult> {
@@ -857,17 +858,26 @@ function oneTimeCodeSurface(): FillSurface<
 async function runFill(
   browser: Browser,
   operation: FillOperation,
-  update: (event: Parameters<typeof transition>[1]) => FillContext
+  update: (event: Parameters<typeof transition>[1]) => FillContext,
+  lastFill?: LastFillTracker,
 ): Promise<FillContext> {
-  const result = await runSurfaceFill(browser, operation, loginSurface(update))
-  return result.ok
-    ? update({
-        type: 'fill-completed',
-        usernameFilled: result.outcome.usernameFilled,
-        passwordFilled: result.outcome.passwordFilled,
-        matchKind: result.approved.matchKind,
-      })
-    : update({ type: 'failed', code: result.code, lookalike: result.lookalike })
+  let tabId: number | undefined
+  const result = await runSurfaceFill(browser, {
+    ...operation,
+    bindTab(id) {
+      operation.bindTab(id)
+      tabId = id
+      lastFill?.clear(id)
+    },
+  }, loginSurface(update))
+  if (!result.ok) return update({ type: 'failed', code: result.code, lookalike: result.lookalike })
+  const summary = {
+    usernameFilled: result.outcome.usernameFilled,
+    passwordFilled: result.outcome.passwordFilled,
+    matchKind: result.approved.matchKind,
+  }
+  if (tabId !== undefined && !operation.signal.aborted) lastFill?.record(tabId, summary)
+  return update({ type: 'fill-completed', ...summary })
 }
 
 async function runIdentityFill(browser: Browser, operation: FillOperation): Promise<IdentityFillResult> {

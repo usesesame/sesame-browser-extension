@@ -1,5 +1,5 @@
 import { pairTestHost } from './paired-host'
-import { spawnSync } from 'node:child_process'
+import { findChromiumExecutable } from '../support/chromium-executable'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import http from 'node:http'
@@ -59,34 +59,6 @@ const identityPage = `<!doctype html><html><body>
 <input id="phone" name="phone" type="tel" autocomplete="tel">
 </form>
 </body></html>`
-
-function findChromiumExecutable(): string {
-  const configured = process.env.SESAME_BROWSER_TEST_EXECUTABLE
-  if (configured) {
-    if (existsSync(configured)) return configured
-    throw new Error(`SESAME_BROWSER_TEST_EXECUTABLE points at a missing file: ${configured}`)
-  }
-  const pinned = chromium.executablePath()
-  if (pinned && existsSync(pinned)) return pinned
-  const candidates = [
-    '/usr/bin/google-chrome-stable',
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
-    '/opt/google/chrome/chrome',
-  ]
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate
-  }
-  const discovered = spawnSync(
-    'sh',
-    ['-c', 'command -v google-chrome-stable google-chrome chromium chromium-browser'],
-    { encoding: 'utf8' },
-  )
-  const first = discovered.stdout.split('\n').map((line) => line.trim()).find(Boolean)
-  if (first) return first
-  throw new Error('No Chrome or Chromium executable found. Install one or set SESAME_BROWSER_TEST_EXECUTABLE.')
-}
 
 interface ToolbarPopup {
   evaluate<T>(expression: string): Promise<T>
@@ -660,7 +632,7 @@ describe('a popup fill result after the popup closed', () => {
       await expect.poll(
         () => popup.evaluate<string>(`document.querySelector('.fill-feedback')?.textContent ?? ''`),
         { timeout: 15000 },
-      ).toContain('This page looks like examp1e.test, a site you saved, but the address is different.')
+      ).toContain('This may be a lookalike of examp1e.test. Nothing was filled. Check the address bar.')
       await expect.poll(toolbarNotice, { timeout: 5000 }).toEqual({ text: '', title: 'Sesame' })
     } finally {
       await finish(page, popup)

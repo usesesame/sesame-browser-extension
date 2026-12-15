@@ -9,11 +9,6 @@ if (mode !== 'check' && mode !== 'sync') {
 }
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
-const paths = {
-  package: join(root, 'package.json'),
-  chrome: join(root, 'manifests', 'chrome.json'),
-  edge: join(root, 'manifests', 'edge.json'),
-}
 const semverPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
 
 async function readJson(path, label) {
@@ -32,33 +27,26 @@ function requireVersion(value, label) {
 }
 
 async function main() {
-  const [packageJson, chrome, edge] = await Promise.all([
-    readJson(paths.package, 'package.json'),
-    readJson(paths.chrome, 'manifests/chrome.json'),
-    readJson(paths.edge, 'manifests/edge.json'),
-  ])
-  const version = requireVersion(packageJson.version, 'package.json')
-  const manifests = [
-    { label: 'manifests/chrome.json', path: paths.chrome, value: chrome },
-    { label: 'manifests/edge.json', path: paths.edge, value: edge },
-  ]
-  const stale = manifests.filter(({ label, value }) => requireVersion(value.version, label) !== version)
-
-  if (mode === 'check' && stale.length > 0) {
-    throw new Error(`Extension version ${version} is not synchronized in: ${stale.map(({ label }) => label).join(', ')}. Run npm run version:sync.`)
+  const pkg = await readJson(join(root, 'package.json'), 'package.json')
+  const version = requireVersion(pkg.version, 'package.json')
+  const files = ['package-lock.json', 'manifests/chrome.json', 'manifests/edge.json', 'manifests/firefox.json']
+  const changes = []
+  for (const label of files) {
+    const path = join(root, label)
+    const data = await readJson(path, label)
+    const entries = label === 'package-lock.json' ? [data, data.packages?.['']] : [data]
+    const stale = entries.filter((entry) => requireVersion(entry?.version, label) !== version)
+    if (!stale.length) continue
+    for (const entry of stale) entry.version = version
+    changes.push({ label, path, data })
   }
-  if (mode === 'sync') {
-    await Promise.all(stale.map(async ({ path, value }) => {
-      value.version = version
-      await writeFile(path, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
-    }))
+  if (mode === 'check' && changes.length) {
+    throw new Error(`Extension version ${version} differs in ${changes.map(({ label }) => label).join(', ')}. Run npm run version:sync.`)
   }
-
-  console.log(
-    mode === 'sync' && stale.length > 0
-      ? `Synchronized extension version ${version} in ${stale.length} manifest(s).`
-      : `Extension package and manifests use ${version}.`,
-  )
+  for (const { path, data } of changes) {
+    await writeFile(path, `${JSON.stringify(data, null, 2)}\n`, 'utf8')
+  }
+  console.log(`Extension package, lockfile and manifests use ${version}.`)
 }
 
 main().catch((error) => {
