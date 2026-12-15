@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { chromium, type BrowserContext, type Page, type Worker } from 'playwright-core'
+import { PAIRED_PROTOCOL_VERSION } from '../../src/protocol/native'
 import { findChromiumExecutable } from '../support/chromium-executable'
 
 const root = resolve(import.meta.dirname, '..', '..')
@@ -94,6 +95,14 @@ afterAll(async () => {
 })
 
 describe('the Chromium package that ships', () => {
+  it('records the paired protocol and supported hosts in the release artifact', () => {
+    const contract = readJson<{ compatibility: unknown }>(join(root, 'contracts', 'browser', `v${PAIRED_PROTOCOL_VERSION}`, 'contract.json'))
+    expect(readJson<PackageRecord>(join(packagesDirectory, 'store-release.json'))).toMatchObject({
+      protocolVersion: PAIRED_PROTOCOL_VERSION,
+      hostCompatibility: contract.compatibility,
+    })
+  })
+
   it('starts the service worker from the unzipped package', () => {
     expect(worker.url()).toBe(`chrome-extension://${extensionId}/background.js`)
     expect(extensionId).toBe(expectedExtensionId)

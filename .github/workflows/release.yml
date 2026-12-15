@@ -235,9 +235,11 @@ jobs:
             writeFileSync("assets.txt", assets.map((name) => `store-packages/${name}`).join("\n") + "\nstore-packages/store-release.json\nSHA256SUMS\n")
             writeFileSync("SHA256SUMS", [...assets, "store-release.json"].map((name) => `${digest(`store-packages/${name}`)}  ${name}`).join("\n") + "\n")
             writeFileSync("notes.md", [
+              `Pair each browser profile with a Sesame desktop app that supports protocol version ${record.protocolVersion}. Older desktop versions cannot save or fill with this extension. In desktop Settings, choose Browser and then Pair browser. In extension Options, choose Pair with desktop. If all three groups of characters match in both windows, approve on the desktop and choose Codes match in the extension. Otherwise, cancel.`,
+              "",
               `${chrome.filename} is the package for the Chrome Web Store dashboard. It has no key in its manifest, because the store refuses an upload whose key is not the one it holds for the listing.`,
               "",
-              `To install Sesame by hand in Chrome, Edge or Chromium, download ${download.filename} and unzip it. Open the extensions page in your browser, turn on developer mode, choose Load unpacked and pick the unzipped folder. This copy has the same extension id the Sesame desktop app expects, so it connects without extra setup, but it does not update itself. The store refuses this file.`,
+              `To install Sesame by hand in Chrome, Edge or Chromium, download ${download.filename} and unzip it. Open the extensions page in your browser, turn on developer mode, choose Load unpacked and pick the unzipped folder. This copy requires manual updates. The store refuses this file.`,
               "",
               `${firefox.filename} is the experimental Firefox build. Release Firefox only loads it as a temporary add-on from about:debugging.`,
               "",
