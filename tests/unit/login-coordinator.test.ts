@@ -11,6 +11,7 @@ vi.mock('../../src/background/native-connection', () => ({
 }))
 
 import { createCoordinator, selectSameOriginSurface } from '../../src/background/coordinator'
+import { createLastFillTracker } from '../../src/background/last-fill'
 import { normalizeInspection } from '../../src/protocol/fill'
 
 const pageOrigin = 'https://example.test'
@@ -69,7 +70,7 @@ describe('selectSameOriginSurface', () => {
   })
 })
 
-function browserForLoginPage(): Browser {
+function browserForLoginPage(onClear?: () => void): Browser {
   return {
     runtime: {
       getManifest: () => ({ version: '0.1.0' }),
@@ -86,6 +87,7 @@ function browserForLoginPage(): Browser {
           return [{ frameId: 0, result: { ok: true, surface: { ok: true, origin: pageOrigin }, hasPasswordField: true, hasUsernameField: true } }]
         }
         const phase = details.args?.[4]
+        if (phase === 'clear') onClear?.()
         if (phase === 'prepare') return [{ result: { ok: true, usernameFilled: true, passwordFilled: true } }]
         if (phase === 'fill') return [{ result: { ok: true, usernameFilled: true, passwordFilled: true } }]
         return [{ result: { ok: true, usernameFilled: false, passwordFilled: false } }]
@@ -104,6 +106,33 @@ beforeEach(() => {
 })
 
 describe('login coordinator', () => {
+  it('forgets a previous success on the bound tab when a retry is declined', async () => {
+    const browser = browserForLoginPage()
+    const lastFill = createLastFillTracker()
+    const coordinator = createCoordinator(browser, lastFill)
+    lastFill.record(4, { usernameFilled: true, passwordFilled: false, matchKind: 'site' })
+    await coordinator.fillActivePage()
+    expect(lastFill.lookup(3)?.matchKind).toBe('exact')
+    native.requestFill.mockImplementationOnce(async () => {
+      expect(lastFill.lookup(3)).toBeUndefined()
+      browser.tabs.query = vi.fn().mockResolvedValue([{ id: 4, url: otherOrigin }])
+      return { ok: false, code: 'approval-declined' }
+    })
+    expect((await coordinator.fillActivePage()).phase).toMatchObject({ code: 'approval-declined' })
+    expect(lastFill.lookup(3)).toBeUndefined()
+    expect(lastFill.lookup(4)?.matchKind).toBe('site')
+  })
+
+  it('does not restore a cleared summary when the tab navigates during cleanup', async () => {
+    const onClear = vi.fn(() => coordinator.cancelActive(3))
+    const browser = browserForLoginPage(onClear)
+    const lastFill = createLastFillTracker()
+    const coordinator = createCoordinator(browser, lastFill)
+    expect((await coordinator.fillActivePage()).phase.name).toBe('complete')
+    expect(onClear).toHaveBeenCalledOnce()
+    expect(lastFill.lookup(3)).toBeUndefined()
+  })
+
   it('fills the active page and reports success', async () => {
     const browser = browserForLoginPage()
     const coordinator = createCoordinator(browser)

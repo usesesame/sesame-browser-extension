@@ -607,8 +607,8 @@ async function waitForReleaseEnabled(target: Page, text: string): Promise<void> 
   await expect.poll(() => closedShadowTextDisabled(target, text), { timeout: 10000 }).toBe(false)
 }
 
-async function mockNativeHostInWorker(fillMatchKind: 'exact' | 'wwwAlias' | 'site' = 'exact'): Promise<void> {
-  await worker.evaluate((matchKind) => {
+async function mockNativeHostInWorker(fillMatchKind: 'exact' | 'wwwAlias' | 'site' = 'exact', declineRetry = false): Promise<void> {
+  await worker.evaluate(({ matchKind, declineRetry }) => {
     const target = globalThis as typeof globalThis & {
       __sesameTestRestore?: () => void
       __sesameSaveRequests?: number
@@ -645,6 +645,10 @@ async function mockNativeHostInWorker(fillMatchKind: 'exact' | 'wwwAlias' | 'sit
               }))
             } else if (request?.type === 'fill') {
               target.__sesameFillRequests = (target.__sesameFillRequests ?? 0) + 1
+              if (declineRetry && target.__sesameFillRequests > 1) {
+                messageListeners.forEach((listener) => listener({ ...base, type: 'fill-unavailable', reason: 'approvalDeclined' }))
+                return
+              }
               const fields = request.fields ?? 'both'
               messageListeners.forEach((listener) => listener({
                 ...base,
@@ -709,7 +713,7 @@ async function mockNativeHostInWorker(fillMatchKind: 'exact' | 'wwwAlias' | 'sit
         },
       }
     }
-  }, fillMatchKind)
+  }, { matchKind: fillMatchKind, declineRetry })
   await pairTestHost(worker)
 }
 
@@ -2158,65 +2162,33 @@ describe('extension browser suite', () => {
     const fixtureUrl = current.url()
     const tabId = await findTabId(fixtureUrl)
     expect(tabId).toBeGreaterThan(0)
-    await worker.evaluate(({ tabId: expectedTabId, url }) => {
-      const target = globalThis as typeof globalThis & { __sesameTestRestore?: () => void }
-      const runtime = chrome.runtime as unknown as { connectNative: unknown }
-      const tabs = chrome.tabs as unknown as { query: unknown }
-      const originalConnect = runtime.connectNative
-      const originalQuery = tabs.query
-      target.__sesameTestRestore = () => {
-        runtime.connectNative = originalConnect
-        tabs.query = originalQuery
-      }
-      runtime.connectNative = () => {
-        const messageListeners: Array<(message: unknown) => void> = []
-        const disconnectListeners: Array<() => void> = []
-        return {
-          name: 'app.usesesame.browser',
-          postMessage(request: { requestId?: string; version?: number }) {
-            queueMicrotask(() => {
-              messageListeners.forEach((listener) => listener({
-                version: request?.version ?? 1,
-                type: 'fill-unavailable',
-                requestId: request?.requestId,
-                reason: 'approvalDeclined',
-              }))
-            })
-          },
-          disconnect() {},
-          onMessage: {
-            addListener: (callback: (message: unknown) => void) => { messageListeners.push(callback) },
-            removeListener: () => {},
-          },
-          onDisconnect: {
-            addListener: (callback: () => void) => { disconnectListeners.push(callback) },
-            removeListener: () => {},
-          },
-        }
-      }
-      tabs.query = async () => [{ id: expectedTabId, url }]
-    }, { tabId, url: fixtureUrl })
-    await pairTestHost(worker)
-
+    await overrideWorkerTab(tabId, fixtureUrl)
+    await mockNativeHostInWorker('exact', true)
     const popup = await openReadyPopup(extensionId, tabId, fixtureUrl)
     try {
       await recheckPopup(popup)
-      await expect.poll(
-        async () => popup.getByRole('button', { name: 'Fill login', exact: true }).isVisible(),
-        { timeout: 10000 },
-      ).toBe(true)
-      await popup.getByRole('button', { name: 'Fill login', exact: true }).click()
+      const fill = popup.getByRole('button', { name: 'Fill login', exact: true })
+      await fill.click()
+      await expect.poll(() => popup.locator('main').innerText()).toContain('Filled!')
+      await recheckPopup(popup)
+      expect(await popup.locator('main').innerText()).toContain('Filled!')
+      await fill.click()
       await expect.poll(
         async () => popup.evaluate(() => document.body.innerText),
         { timeout: 15000 },
       ).toMatch(/declined in Sesame/)
+      await popup.close()
+      const reopened = await openReadyPopup(extensionId, tabId, fixtureUrl)
+      try {
+        await recheckPopup(reopened)
+        expect(await reopened.locator('main').innerText()).not.toContain('Filled!')
+        expect(await reopened.evaluate(() => chrome.runtime.sendMessage({ type: 'sesame:last-fill-result' }))).toEqual({ state: 'none' })
+      } finally {
+        await reopened.close()
+      }
     } finally {
       if (!popup.isClosed()) await popup.close()
-      await worker.evaluate(() => {
-        const target = globalThis as typeof globalThis & { __sesameTestRestore?: () => void }
-        target.__sesameTestRestore?.()
-        delete target.__sesameTestRestore
-      })
+      await restoreWorkerMocks()
     }
   }, 30000)
 
@@ -2341,6 +2313,13 @@ describe('extension browser suite', () => {
     }
   }, 30000)
 
+  async function writeLogin(target: Page) {
+    for (const phase of ['prepare', 'fill']) {
+      const result = await callBridge(target, 'sesameFillLoginSurface', primaryOrigin, documentToken, phase === 'prepare' ? null : approved, phase)
+      expect(result).toMatchObject({ ok: true, passwordFilled: true })
+    }
+  }
+
   it('uses confirmation motion only for success and respects reduced motion', async () => {
     const current = await openFixture('/login')
     try {
@@ -2349,6 +2328,7 @@ describe('extension browser suite', () => {
       await current.locator('[id^="sesame-overlay-"]').waitFor()
       await injectBridge(current)
       const success = { state: 'filled', usernameFilled: true, passwordFilled: true, matchKind: 'exact' }
+      await writeLogin(current)
       const delivered = await callBridge(current, 'sesameShowFillStatus', success)
       expect(await confirmationMotion(current)).toMatchObject({ text: 'Filled!' })
       expect(delivered).toBe(true)
@@ -2356,6 +2336,8 @@ describe('extension browser suite', () => {
       expect(await callBridge(current, 'sesameShowFillStatus', { state: 'unavailable', code: 'lookalike-domain' })).toBe(true)
       expect(await confirmationMotion(current)).toMatchObject({ text: expect.stringContaining('Check the address bar'), fade: [], check: 'none', opacity: '1' })
       await current.emulateMedia({ reducedMotion: 'reduce' })
+      expect(await callBridge(current, 'sesameShowFillStatus', success)).toBe(false)
+      await writeLogin(current)
       expect(await callBridge(current, 'sesameShowFillStatus', success)).toBe(true)
       expect(await confirmationMotion(current)).toEqual({ text: 'Filled!', fade: [], check: 'none', opacity: '1' })
       await current.locator('[id^="sesame-overlay-"]').waitFor({ state: 'hidden', timeout: 4000 })
@@ -2373,6 +2355,7 @@ describe('extension browser suite', () => {
       await current.locator('#password').focus()
       const host = current.locator('[id^="sesame-overlay-"]')
       await host.waitFor()
+      await writeLogin(current)
       expect(await callBridge(current, 'sesameShowFillStatus', { state: 'filled', matchKind: 'exact' })).toBe(true)
       const notice = await host.boundingBox()
       const submit = await current.locator('#signin').boundingBox()

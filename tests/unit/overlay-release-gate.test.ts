@@ -474,7 +474,6 @@ describe('the inline release gate', () => {
     await expectArmed(button)
     trustedClick(button)
     await settle(0)
-    await settle(0)
     expect(onFillRequest).toHaveBeenCalledTimes(1)
     detach()
   })

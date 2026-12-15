@@ -78,15 +78,16 @@ test('every browser manifest suggests the same shortcuts', () => {
 
 test('the documentation names the suggested shortcut for every platform', () => {
   const commands = JSON.parse(read('manifests', 'chrome.json')).commands
-  const documents = [read('README.md'), read('DESIGN.md')]
   for (const [name, command] of Object.entries(commands)) {
     const { default: windowsAndLinux, mac } = command.suggested_key
     assert.match(mac, /^Command\+/, `${name} suggests ${mac} on Mac, which is not a Command shortcut`)
     assert.notEqual(mac, windowsAndLinux, `${name} suggests the same shortcut on every platform`)
-    const documented = documents.filter((document) => document.includes(windowsAndLinux))
-    assert.ok(documented.length > 0, `${name} suggests ${windowsAndLinux}, which no document names`)
-    for (const document of documented) {
-      assert.ok(document.includes(mac), `a document names ${windowsAndLinux} for ${name} without ${mac} for Mac`)
+    const guides = name === 'fill-login' ? ['README.md', 'DESIGN.md'] : ['README.md']
+    for (const guide of guides) {
+      const text = read(guide)
+      for (const key of [windowsAndLinux, mac]) {
+        assert.ok(text.includes('`' + key + '`'), `${guide} is missing ${key} for ${name}`)
+      }
     }
   }
 })

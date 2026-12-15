@@ -45,10 +45,13 @@ async function openExtensionPage(name: string): Promise<{ page: Page; errors: st
   await page.keyboard.press('Tab')
   const outline = await page.locator(':focus-visible').first().evaluate((element) => {
     const style = getComputedStyle(element)
-    return { width: style.outlineWidth, style: style.outlineStyle, color: style.outlineColor }
+    const ring = style.getPropertyValue('--focus-ring').trim()
+    return { width: style.outlineWidth, style: style.outlineStyle, color: style.outlineColor, ring }
   }, undefined, { timeout: 2000 })
   expect(outline).toMatchObject({ width: '2px', style: 'solid' })
-  expect(outline.color).not.toBe('rgba(0, 0, 0, 0)')
+  expect(outline.ring).toMatch(/^#[a-f\d]{6}$/i)
+  const rgb = [1, 3, 5].map((index) => parseInt(outline.ring.slice(index, index + 2), 16))
+  expect(outline.color).toBe(`rgb(${rgb.join(', ')})`)
   return { page, errors }
 }
 

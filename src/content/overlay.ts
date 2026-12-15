@@ -1,5 +1,5 @@
 // Closed shadow root; never reads field values or submits.
-import { isFillFocus } from './field-writer'
+import { clearLoginTarget, isFillFocus, isLoginTarget } from './field-writer'
 import { OVERLAY_TOKEN_CSS } from './overlay-tokens'
 import {
   clearIdentityFillAnchor,
@@ -347,7 +347,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     codeButton = codeFill
     choice = generate
     status = statusNode
-    ;(globalThis as OverlayGlobal).sesameOverlayPresentStatus = presentStatus
+    ;(globalThis as OverlayGlobal).sesameOverlayPresentStatus = presentRelayedStatus
     card.addEventListener('mousedown', preventFieldBlur)
     fill.addEventListener('click', onFillClick)
     identityFill.addEventListener('click', onFillIdentityClick)
@@ -370,12 +370,18 @@ export function attachInlineButton(options: OverlayOptions): () => void {
 
   function resetConfirmation() {
     presentation += 1
+    clearLoginTarget()
     if (!confirmation) return
     clearTimeout(confirmation.timer)
     confirmation = undefined
     status?.classList.remove('complete')
     if (host) host.style.pointerEvents = ''
     releaseGate.rearm()
+  }
+
+  function presentRelayedStatus(text: string, complete = false) {
+    if (complete && (shownKind !== 'login' || !anchorField || !isLoginTarget(anchorField))) return false
+    return presentStatus(text, complete)
   }
 
   function presentStatus(text: string, complete = false, position?: PromptPosition) {
@@ -791,7 +797,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     resetConfirmation()
     if (connectionRefreshTimer !== undefined) clearTimeout(connectionRefreshTimer)
     releaseGate.destroy()
-    if ((globalThis as OverlayGlobal).sesameOverlayPresentStatus === presentStatus) {
+    if ((globalThis as OverlayGlobal).sesameOverlayPresentStatus === presentRelayedStatus) {
       ;(globalThis as OverlayGlobal).sesameOverlayPresentStatus = undefined
     }
     host?.remove()

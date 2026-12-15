@@ -62,9 +62,10 @@ describe('the overlay status entry point', () => {
 
   it('automatically clears a confirmation and keeps the prompt dismissed on page changes', async () => {
     vi.useFakeTimers()
-    const { detach } = loginForm()
+    const { detach, password } = loginForm()
     try {
-      showFillStatus({ state: 'filled', matchKind: 'exact' })
+      expect(setValue(password, 'example', () => {}, 'login')).toBe(true)
+      expect(showFillStatus({ state: 'filled', matchKind: 'exact' })).toBe(true)
       await vi.advanceTimersByTimeAsync(2200)
       expect(overlayHost()?.style.display).toBe('block')
       await vi.advanceTimersByTimeAsync(800)
@@ -80,9 +81,10 @@ describe('the overlay status entry point', () => {
     vi.useFakeTimers()
     const { detach, roots, password, button } = loginForm()
     try {
-      showFillStatus({ state: 'filled', matchKind: 'exact' })
+      expect(setValue(password, 'example', () => {}, 'login')).toBe(true)
+      expect(showFillStatus({ state: 'filled', matchKind: 'exact' })).toBe(true)
       expect(button.hidden).toBe(true)
-      if (next === 'focus') password.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+      if (next === 'focus') document.querySelector('input')!.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
       else showFillStatus({ state: 'unavailable', code: 'lookalike-domain' })
       await vi.advanceTimersByTimeAsync(5000)
       expect(overlayHost()?.style.display).toBe('block')
@@ -90,6 +92,28 @@ describe('the overlay status entry point', () => {
       expect(button.hidden).toBe(false)
       if (next === 'warning') expect(statusText(roots)).toContain('Check the address bar')
       else expect(statusText(roots)).toBe('')
+    } finally {
+      detach()
+    }
+  })
+
+  it.each(['code', 'username', 'warning', 'replay'])('rejects a relayed login success after %s', (change) => {
+    const { roots, password, detach } = loginForm()
+    const result = { state: 'filled', matchKind: 'exact' }
+    try {
+      const code = document.createElement('input')
+      code.autocomplete = 'one-time-code'
+      document.body.append(code)
+      giveInputsLayout()
+      if (change === 'code') password.addEventListener('input', () => code.focus())
+      expect(setValue(password, 'example', () => {}, 'login')).toBe(true)
+      if (change === 'username') document.querySelector('input')!.focus()
+      if (change === 'warning') expect(showFillStatus({ state: 'unavailable', code: 'lookalike-domain' })).toBe(true)
+      if (change === 'replay') expect(showFillStatus(result)).toBe(true)
+      expect(showFillStatus(result)).toBe(false)
+      if (change === 'code') expect(roots[0].querySelector<HTMLButtonElement>('.code')!.hidden).toBe(false)
+      if (change === 'warning') expect(statusText(roots)).toContain('Check the address bar')
+      if (change !== 'replay') expect(statusText(roots)).not.toContain('Filled!')
     } finally {
       detach()
     }
