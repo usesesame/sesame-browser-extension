@@ -553,7 +553,7 @@ export function connectOnce(
       finish('invalid-response')
     })
 
-    timeout = setTimeout(() => finish('timeout'), options.timeoutMs)
+    timeout = setTimeout(() => finish(port?.failure ?? 'timeout'), options.timeoutMs)
 
     try {
       port.postMessage(request)

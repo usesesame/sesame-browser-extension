@@ -2745,7 +2745,7 @@ describe('extension browser suite', () => {
       if (nativeHostExpectsDesktop) expect(status.available).toBe(true)
       const result = await popup.evaluate(async () => chrome.runtime.sendMessage({ type: 'sesame:connect', force: true }))
       expect(result?.state).not.toBe('ready')
-      expect(result?.diagnostic?.code).toBe(status.available ? 'pairing-required' : 'connected')
+      expect(result?.diagnostic?.code).toBe(status.available ? 'pairing-required' : 'desktop-unavailable')
     } finally {
       if (!popup.isClosed()) await popup.close()
     }

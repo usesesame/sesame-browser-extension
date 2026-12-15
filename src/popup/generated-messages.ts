@@ -8,6 +8,8 @@ export const GENERATED_MESSAGES = {
 } as const
 
 const FAILURES: Readonly<Record<string, string>> = {
+  'write-unconfirmed': 'Sesame did not confirm the change. Check your vault before trying again.',
+  'pairing-required': 'Unlock Sesame and pair this browser in extension options.',
   'approval-declined': 'Nothing was changed. The request was declined in Sesame.',
   'approval-timeout': 'The approval expired. Try again.',
   'approval-unavailable': 'Sesame could not show the approval. Bring the desktop app forward and retry.',

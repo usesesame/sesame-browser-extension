@@ -1,4 +1,6 @@
 export const SAVE_MESSAGES: Readonly<Record<string, string>> = {
+  'write-unconfirmed': 'Sesame did not confirm the change. Check your vault before trying again.',
+  'pairing-required': 'Unlock Sesame and pair this browser in extension options.',
   'approval-declined': 'Nothing was saved. Either the save was declined in Sesame, or this site is on the list of sites Sesame never saves in Settings, Browser.',
   'approval-timeout': 'The save approval expired. Choose Save this login again.',
   'approval-unavailable': 'Sesame could not show the save approval. Bring the desktop app forward and retry.',

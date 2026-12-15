@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { NativePort } from '../../src/platform/chrome'
+import { probeNativeHost, requestSave } from '../../src/background/native-connection'
+import type { Browser, NativePort } from '../../src/platform/chrome'
 import { pairedPort } from '../../src/platform/paired-port'
 import { beginPairing, pairedExchange } from '../../src/platform/pairing'
 
@@ -68,6 +69,61 @@ describe('the native transport', () => {
     port.postMessage({ ...save, type, version })
     await vi.waitFor(() => expect(raw.postMessage).toHaveBeenCalledExactlyOnceWith({ type, version, requestId: save.requestId }))
     port.disconnect()
+  })
+
+  it('permits a launch retry only for an exact offline reply before the vault request', async () => {
+    const { keys, exchange } = await profile()
+    for (const stage of ['challenge', 'sealed']) {
+      for (const invalid of ['none', 'extra', 'value']) {
+        const sent: string[] = []
+        const browser = {
+          runtime: {
+            connectNative() {
+              const raw = transport()
+              raw.postMessage.mockImplementation((message: { body?: Record<string, string>; type: string }) => {
+                const kind = message.body?.type ?? message.type
+                sent.push(kind)
+                if (kind === stage) {
+                  raw.reply({ version: 10, result: 'offline', value: invalid === 'value' ? 'unexpected' : '', ...(invalid === 'extra' ? { extra: true } : {}) })
+                } else if (message.body) {
+                  void exchange(message.body).then(raw.reply)
+                } else {
+                  raw.reply({})
+                }
+              })
+              return pairedPort(raw.port, async () => keys)
+            },
+          },
+        } as unknown as Browser
+        const result = await requestSave(browser, save.origin, { password: save.password, kind: 'new' })
+        expect(result.ok).toBe(false)
+        if (stage === 'sealed') expect(result).toEqual({ ok: false, code: 'write-unconfirmed' })
+        expect(sent).toEqual(stage === 'sealed' ? ['challenge', 'sealed'] : invalid !== 'none' ? ['challenge'] : ['challenge', 'activate'])
+      }
+    }
+  })
+
+  it('offers the offline fill flow only to a profile that already paired', async () => {
+    const { keys } = await profile()
+    for (const enrolled of [false, true]) {
+      const raw = transport()
+      raw.postMessage.mockImplementation((message) => {
+        if (enrolled) {
+          expect(message.body.type).toBe('challenge')
+          raw.reply({ version: 10, result: 'offline', value: '' })
+        } else {
+          expect(message.type).toBe('capabilities')
+          raw.reply({ ...message, installed: true, desktopAvailable: false })
+        }
+      })
+      const browser = {
+        runtime: { connectNative: () => pairedPort(raw.port, async () => enrolled ? keys : undefined) },
+      } as unknown as Browser
+      const result = await probeNativeHost(browser)
+      if (enrolled) expect(result).toMatchObject({ ok: true, capabilities: { desktopAvailable: false } })
+      else expect(result).toMatchObject({ ok: false, code: 'desktop-unavailable' })
+      expect(raw.postMessage).toHaveBeenCalledOnce()
+    }
   })
 
   it('cancels while loading the profile without sending anything', async () => {

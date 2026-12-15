@@ -1,6 +1,6 @@
 import type { NativePort } from './chrome'
 import { beginPairing, pairedExchange, profileKeys } from './pairing'
-import { isNativeRequest, NATIVE_HOST, PAIRED_PROTOCOL_VERSION } from '../protocol/native'
+import { isNativeRequest, NATIVE_HOST, PAIRED_PROTOCOL_VERSION, safeNativeResponse } from '../protocol/native'
 import { isRecord } from '../shared/values'
 
 export function pairedPort(port: NativePort, load = profileKeys): NativePort {
@@ -29,7 +29,10 @@ export function pairedPort(port: NativePort, load = profileKeys): NativePort {
 
   async function send(body: Record<string, string>) {
     const raw = await post({ version: PAIRED_PROTOCOL_VERSION, body })
-    if (isRecord(raw) && raw.version === PAIRED_PROTOCOL_VERSION && raw.result === 'offline') failure = 'desktop-unavailable'
+    if (body.type === 'challenge' && isRecord(raw) && raw.version === PAIRED_PROTOCOL_VERSION
+      && raw.result === 'offline' && raw.value === '' && Object.keys(raw).length === 3) {
+      failure = 'desktop-unavailable'
+    }
     return raw
   }
 
@@ -50,13 +53,28 @@ export function pairedPort(port: NativePort, load = profileKeys): NativePort {
     }
     const keys = await load()
     if (!keys) {
-      if (request.type === 'capabilities') {
-        const status = await post(probe)
-        if (isRecord(status) && status.desktopAvailable === false) return status
+      if (request.type === 'capabilities' && isNativeRequest(probe)) {
+        const status = safeNativeResponse(await post(probe), probe)
+        if (status.ok && 'capabilities' in status && !status.capabilities.desktopAvailable) {
+          failure = 'desktop-unavailable'
+        }
       }
       throw new Error('Pair this browser')
     }
-    return pairedExchange(keys, request, send)
+    try {
+      const write = ['save', 'create', 'change', 'pending'].includes(String(request.type))
+      const response = await pairedExchange(keys, request, (body) => {
+        if (write && body.type === 'sealed') failure = 'write-unconfirmed'
+        return send(body)
+      })
+      failure = undefined
+      return response
+    } catch (error) {
+      if (request.type === 'capabilities' && failure === 'desktop-unavailable') {
+        return { ...probe, installed: true, desktopAvailable: false }
+      }
+      throw error
+    }
   }
 
   return {
