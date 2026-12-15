@@ -139,3 +139,13 @@ test('a Chromium package is refused when the native host contract does not allow
   const withoutStore = { ...identity, allowed_origins: identity.allowed_origins.filter((origin) => !origin.includes(identity.store_extension_id)) }
   assert.throws(() => verifyStoreManifest('chrome', manifest, version, withoutStore), /does not allow the store id/)
 })
+
+test('the lockfile and every shipping manifest match the package version', () => {
+  const { version } = JSON.parse(read('package.json'))
+  const lock = JSON.parse(read('package-lock.json'))
+  assert.equal(lock.version, version, 'lockfile version')
+  assert.equal(lock.packages[''].version, version, 'root package version')
+  for (const browser of ['chrome', 'edge', 'firefox']) {
+    assert.equal(JSON.parse(read('manifests', `${browser}.json`)).version, version, browser)
+  }
+})
