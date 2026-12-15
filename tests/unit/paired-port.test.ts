@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { probeNativeHost, requestSave } from '../../src/background/native-connection'
+import { probeNativeHost, requestChange, requestCreate, requestSave } from '../../src/background/native-connection'
+import { showFillStatus } from '../../src/content/overlay'
+import { generatedMessage } from '../../src/popup/generated-messages'
 import type { Browser, NativePort } from '../../src/platform/chrome'
 import { pairedPort } from '../../src/platform/paired-port'
 import { beginPairing, pairedExchange } from '../../src/platform/pairing'
@@ -38,15 +40,16 @@ async function profile() {
 
 function transport() {
   const postMessage = vi.fn()
+  let disconnected = () => {}
   let respond: (value: unknown) => void = () => {}
   const port: NativePort = {
     name: 'fictional',
     disconnect: vi.fn(),
     postMessage,
-    onDisconnect: { addListener: vi.fn(), removeListener: vi.fn() },
+    onDisconnect: { addListener(callback) { disconnected = callback }, removeListener: vi.fn() },
     onMessage: { addListener(callback) { respond = callback }, removeListener: vi.fn() },
   }
-  return { port, postMessage, reply(value: unknown) { respond(value) } }
+  return { port, postMessage, drop() { disconnected() }, reply(value: unknown) { respond(value) } }
 }
 
 describe('the native transport', () => {
@@ -100,6 +103,36 @@ describe('the native transport', () => {
         if (stage === 'sealed') expect(result).toEqual({ ok: false, code: 'write-unconfirmed' })
         expect(sent).toEqual(stage === 'sealed' ? ['challenge', 'sealed'] : invalid !== 'none' ? ['challenge'] : ['challenge', 'activate'])
       }
+    }
+  })
+
+  it.each([
+    ['create', requestCreate],
+    ['change', requestChange],
+  ] as const)('warns inline when the host disconnects after the sealed %s request', async (surface, request) => {
+    const { keys, exchange } = await profile()
+    const raw = transport()
+    const sent: string[] = []
+    raw.postMessage.mockImplementation(({ body }) => {
+      sent.push(body.type)
+      if (body.type === 'challenge') void exchange(body).then(raw.reply)
+      else raw.drop()
+    })
+    const browser = {
+      runtime: { connectNative: () => pairedPort(raw.port, async () => keys) },
+    } as unknown as Browser
+    const result = await request(browser, save.origin, { style: 'characters', size: 20 })
+    expect(sent).toEqual(['challenge', 'sealed'])
+    expect(result).toEqual({ ok: false, code: 'write-unconfirmed' })
+
+    const present = vi.fn()
+    vi.stubGlobal('sesameOverlayPresentStatus', present)
+    try {
+      showFillStatus({ ...result, surface })
+      expect(present).toHaveBeenCalledExactlyOnceWith('Sesame did not confirm the change. Check your vault before trying again.')
+      expect(present).toHaveBeenCalledWith(generatedMessage(result))
+    } finally {
+      vi.unstubAllGlobals()
     }
   })
 

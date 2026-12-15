@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createRevisionGate } from '../../src/popup/pending-revision'
 import { generatedMessage } from '../../src/popup/generated-messages'
-import { createMessage, fillMessage } from '../../src/content/overlay'
+import { changeMessage, createMessage, fillMessage } from '../../src/content/overlay'
 
 function deferred<T>() {
   let resolve: (value: T) => void = () => {}
@@ -10,6 +10,12 @@ function deferred<T>() {
 }
 
 describe('popup pending state', () => {
+  it('keeps an explicit refusal distinct from a missing password reply', () => {
+    const result = { ok: false, code: 'approval-declined' }
+    expect(createMessage(result)).toBe('Nothing was created.')
+    expect(changeMessage(result)).toBe('Nothing was changed. The request was declined in Sesame.')
+  })
+
   it('drops a pending query that started before a newer update', async () => {
     const gate = createRevisionGate()
     const reply = deferred<string | null>()
