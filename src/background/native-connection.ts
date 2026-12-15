@@ -508,7 +508,7 @@ export function connectOnce(
 
     port.onDisconnect.addListener(() => {
       if (!finished) {
-        finish(browser.runtime.lastError ? classifyRuntimeError(browser.runtime.lastError) : 'host-disconnected')
+        finish(port?.failure ?? (browser.runtime.lastError ? classifyRuntimeError(browser.runtime.lastError) : 'host-disconnected'))
       }
     })
 

@@ -1,3 +1,4 @@
+import { pairTestHost } from './paired-host'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -400,6 +401,7 @@ afterAll(async () => {
 async function startPopupFill(path: string, label: string): Promise<{ page: Page; popup: ToolbarPopup }> {
   const page = await openFixture(path)
   await installDeferredNativeHost()
+  await pairTestHost(worker)
   const popup = await openToolbarPopup()
   await waitForPopupButton(popup, label)
   await popup.click(label)
@@ -639,6 +641,7 @@ describe('a popup fill result after the popup closed', () => {
     const page = await openFixture('/login')
     await installDeferredNativeHost()
     await answerFillsWithLookalike('examp1e.test')
+    await pairTestHost(worker)
     let popup = await openToolbarPopup()
     try {
       await waitForPopupButton(popup, 'Fill login')

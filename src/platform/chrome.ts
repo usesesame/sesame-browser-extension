@@ -1,3 +1,5 @@
+import { pairedPort } from './paired-port'
+
 export interface Browser {
   runtime: {
     getManifest(): { version: string }
@@ -33,6 +35,7 @@ export interface ScriptFileInjection {
 }
 
 export interface NativePort {
+  readonly failure?: string
   name: string
   postMessage(message: unknown): void
   disconnect(): void
@@ -50,7 +53,7 @@ export const chromeBrowser: Browser = {
   runtime: {
     getManifest: () => chrome.runtime.getManifest(),
     getURL: (path) => chrome.runtime.getURL(path),
-    connectNative: (name) => chrome.runtime.connectNative(name),
+    connectNative: (name) => pairedPort(chrome.runtime.connectNative(name)),
     get lastError() {
       return chrome.runtime.lastError
     },

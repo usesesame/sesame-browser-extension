@@ -2,7 +2,15 @@
 
 This repository holds the pre-release Sesame browser extension for Chrome and
 Edge on Windows and Linux. It has not had an independent security audit or store
-approval. It needs Sesame desktop 0.4.1 or later.
+approval. Sesame desktop 0.4.1 or later recognizes the store copy.
+This build also requires a paired desktop that supports protocol version 10.
+
+The extension stores nonextractable Web Crypto keys in the profile's
+IndexedDB. It signs each encrypted vault request and verifies the desktop
+proof and encrypted reply. A local relay can still see the public profile
+identifier, timing and message sizes, block traffic, check setup or open
+Sesame. Anyone who controls the browser profile can use its keys. Protect
+the profile and check the site in each desktop prompt.
 
 The extension is the only Sesame surface that runs inside a page it does not
 control. When you report or fix anything here, treat every page as hostile.
@@ -74,7 +82,7 @@ In scope:
 - Native-messaging protocol handling: accepting an unsafe response shape,
   accepting a mismatched `requestId`, or accepting a protocol version outside
   the operation-specific contracts in `contracts/browser/v1/contract.json`
-  through `contracts/browser/v9/contract.json`.
+  through `contracts/browser/v10/contract.json`.
 - A pending-change handle that releases a secret, changes which password a
   login holds, or works for another origin or tab.
 - Permission escalation: obtaining host permissions the user did not grant, or
