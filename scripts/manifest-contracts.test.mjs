@@ -78,18 +78,18 @@ test('every browser manifest suggests the same shortcuts', () => {
 
 test('the documentation names the suggested shortcut for every platform', () => {
   const commands = JSON.parse(read('manifests', 'chrome.json')).commands
-  for (const [name, command] of Object.entries(commands)) {
-    const { default: windowsAndLinux, mac } = command.suggested_key
+  const shortcuts = (name) => {
+    const { default: windowsAndLinux, mac } = commands[name].suggested_key
     assert.match(mac, /^Command\+/, `${name} suggests ${mac} on Mac, which is not a Command shortcut`)
     assert.notEqual(mac, windowsAndLinux, `${name} suggests the same shortcut on every platform`)
-    const guides = name === 'fill-login' ? ['README.md', 'DESIGN.md'] : ['README.md']
-    for (const guide of guides) {
-      const text = read(guide)
-      for (const key of [windowsAndLinux, mac]) {
-        assert.ok(text.includes('`' + key + '`'), `${guide} is missing ${key} for ${name}`)
-      }
-    }
+    return [windowsAndLinux, mac]
   }
+  const published = (guide) => Array.from(
+    read(guide).matchAll(/`((?:Alt|Command|Ctrl|Shift)\+[^\s`]+)`/g),
+    (match) => match[1],
+  )
+  assert.deepEqual(published('README.md'), Object.keys(commands).flatMap(shortcuts), 'README.md shortcuts')
+  assert.deepEqual(published('DESIGN.md'), shortcuts('fill-login'), 'DESIGN.md shortcuts')
 })
 
 test('the Mac suggestions are unique and avoid common Command shortcuts', () => {
