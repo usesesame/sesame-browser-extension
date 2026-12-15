@@ -66,7 +66,10 @@
       await profileKeys(pendingKeys)
       clearPairing()
       pairMessage = 'This profile is paired.'
-      await checkDesktop()
+      desktop = { status: 'checking' }
+      diagnostic = undefined
+      if (checking) checkAfterPairing = true
+      else await checkDesktop()
     } catch {
       clearPairing()
       pairMessage = 'This browser could not save the pairing. Start again.'
@@ -83,6 +86,7 @@
   let cardSuggestionsEnabled = true
   let desktop: DesktopState = { status: 'checking' }
   let checking = false
+  let checkAfterPairing = false
   let opening = false
   let diagnostic: Record<string, unknown> | undefined
   let copied = false
@@ -119,12 +123,19 @@
         chrome.runtime.sendMessage({ type: 'sesame:connect', force: true }),
         new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 9_000)),
       ])
+      if (checkAfterPairing) return
       desktop = desktopStateFromResponse(response)
       diagnostic = (response as { diagnostic?: Record<string, unknown> } | undefined)?.diagnostic
     } catch {
+      if (checkAfterPairing) return
       desktop = { status: 'blocked', code: 'extension-response-timeout' }
+      diagnostic = undefined
     } finally {
       checking = false
+      if (checkAfterPairing) {
+        checkAfterPairing = false
+        void checkDesktop()
+      }
     }
   }
 

@@ -808,6 +808,52 @@ async function restoreWorkerMocks(): Promise<void> {
   })
 }
 
+async function waitForPairedProfile(options: Page, timeout: number) {
+  await options.getByText('This profile is paired.', { exact: true }).waitFor({ timeout })
+  await options.getByText('Connected', { exact: true }).waitFor({ timeout })
+  expect(await inspectProfile(options)).toBe(true)
+}
+
+it.each(['reply', 'disconnect'])('rechecks after pairing while an earlier check awaits a %s', async (outcome) => {
+  const options = await context.newPage()
+  try {
+    await options.goto(`chrome-extension://${new URL(worker.url()).host}/options.html`)
+    await inspectProfile(options, true)
+    await installEnrollment(options)
+    const check = options.getByRole('button', { name: 'Check again' })
+    await check.waitFor({ timeout: 5000 })
+    await options.evaluate((outcome) => {
+      const runtime = chrome.runtime as unknown as {
+        sendMessage: (message: { type?: string; force?: boolean }) => Promise<unknown>
+      }
+      const original = runtime.sendMessage.bind(chrome.runtime)
+      let pending = true
+      runtime.sendMessage = async (message) => {
+        if (message.type !== 'sesame:connect') return original(message)
+        if (!message.force) throw new Error('Expected a forced check')
+        if (!pending) return { state: 'ready' }
+        await new Promise<void>((resolve) => window.addEventListener('finish-check', () => resolve(), { once: true }))
+        pending = false
+        if (outcome === 'disconnect') throw new Error('Disconnected')
+        return { state: 'unavailable', diagnostic: { code: 'pairing-required' } }
+      }
+    }, outcome)
+    await options.getByRole('button', { name: 'Pair with desktop' }).click()
+    const match = options.getByRole('button', { name: 'Codes match' })
+    await match.waitFor({ timeout: 5000 })
+    await check.click()
+    await options.getByRole('button', { name: 'Checking…' }).waitFor({ timeout: 2000 })
+    await match.click()
+    await options.getByText('This profile is paired.').waitFor({ timeout: 5000 })
+    await options.evaluate(() => window.dispatchEvent(new Event('finish-check')))
+    await waitForPairedProfile(options, 5000)
+    expect(await options.getByRole('button', { name: 'Copy details for support' }).count()).toBe(0)
+  } finally {
+    await inspectProfile(options, true)
+    await options.close()
+  }
+}, 30000)
+
 it('stores nonextractable profile keys only after a desktop proof and matching code confirmation', async () => {
   const options = await context.newPage()
   try {
@@ -869,8 +915,9 @@ beforeAll(async () => {
   }
   context = await chromium.launchPersistentContext(profileDir, {
     executablePath: findChromiumExecutable(),
+    headless: !manualNativeFill,
     args: [
-      '--headless=new',
+      ...(manualNativeFill ? [] : ['--headless=new']),
       '--no-sandbox',
       '--disable-dev-shm-usage',
       '--ignore-certificate-errors',
@@ -2757,7 +2804,10 @@ describe('extension browser suite', () => {
     const options = await context.newPage()
     try {
       await options.goto(`chrome-extension://${extensionId}/options.html`)
-      await options.getByText('This profile is paired.').waitFor({ timeout: 240000 })
+      await options.bringToFront()
+      await options.getByRole('button', { name: 'Codes match' }).waitFor({ timeout: 240000 })
+      await waitForPairedProfile(options, 120000)
+      worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker', { timeout: 15000 })
     } finally {
       await options.close()
     }
@@ -2811,5 +2861,5 @@ describe('extension browser suite', () => {
       if (!fillPopup.isClosed()) await fillPopup.close()
       await restoreWorkerMocks()
     }
-  }, 660000)
+  }, 1200000)
 })

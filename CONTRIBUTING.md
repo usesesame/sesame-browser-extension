@@ -120,3 +120,15 @@ this extension.
 ## Reporting a security issue
 
 Do not open a public issue. Follow [SECURITY.md](SECURITY.md).
+
+## Manual native fill
+
+Use a disposable vault and a visible desktop session for the registered host
+test with `SESAME_NATIVE_HOST_TEST=1` and `SESAME_MANUAL_NATIVE_FILL=1`.
+The test opens a fresh browser profile. In desktop Settings, choose Browser
+and then Pair browser. Click Pair with desktop in the browser. Compare the
+two codes and approve on desktop only if they match. Click Codes match in
+the browser to finish. If the codes differ, cancel and stop the test.
+
+The test waits for a connected profile before it saves and fills a fictional
+login. Approve only the expected requests for the local test site.
