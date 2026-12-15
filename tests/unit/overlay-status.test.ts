@@ -77,6 +77,26 @@ describe('the overlay status entry point', () => {
     }
   })
 
+  it('keeps the edited field available after the old confirmation timer would expire', async () => {
+    vi.useFakeTimers()
+    const { roots, button, password, detach } = loginForm()
+    try {
+      expect(setValue(password, 'example', () => {}, 'login')).toBe(true)
+      expect(showFillStatus({ state: 'filled', matchKind: 'exact' })).toBe(true)
+      const edit = new InputEvent('input', { bubbles: true, composed: true })
+      Object.defineProperty(edit, 'isTrusted', { value: true })
+      password.dispatchEvent(edit)
+      expect(statusText(roots)).toBe('')
+      expect(button.hidden).toBe(false)
+      expect(button.disabled).toBe(true)
+      expect(overlayHost()?.style.pointerEvents).not.toBe('none')
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(overlayHost()?.style.display).toBe('block')
+    } finally {
+      detach()
+    }
+  })
+
   it.each(['focus', 'warning'])('cancels the old confirmation on a new %s', async (next) => {
     vi.useFakeTimers()
     const { detach, roots, password, button } = loginForm()

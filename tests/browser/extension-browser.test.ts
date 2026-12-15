@@ -1084,6 +1084,10 @@ describe('extension browser suite', () => {
 
   it('fills only the username on a username-only step', async () => {
     const current = await openFixture('/username')
+    await current.locator('#username').focus()
+    await current.locator('[id^="sesame-overlay-"]').waitFor()
+    const success = { state: 'filled', usernameFilled: true, passwordFilled: false, matchKind: 'exact' }
+    expect(await callBridge(current, 'sesameShowFillStatus', success)).toBe(false)
     const prepared = await callBridge(
       current,
       'sesameFillLoginSurface',
@@ -1110,6 +1114,9 @@ describe('extension browser suite', () => {
     expect(values.username).toBe(approved.username)
     expect(values.inputs).not.toContain(approved.password)
     expect(values.text).not.toContain(approved.password)
+    expect(await callBridge(current, 'sesameShowFillStatus', success)).toBe(true)
+    expect(await confirmationMotion(current)).toMatchObject({ text: 'Filled!' })
+    expect(await callBridge(current, 'sesameShowFillStatus', success)).toBe(false)
   })
 
   it('fills only the password on a password-only step', async () => {
@@ -2319,6 +2326,22 @@ describe('extension browser suite', () => {
       expect(result).toMatchObject({ ok: true, passwordFilled: true })
     }
   }
+
+  it('clears login feedback on a real edit before or after a relayed confirmation', async () => {
+    const current = await openFixture('/login')
+    await current.locator('#password').focus()
+    await current.locator('[id^="sesame-overlay-"]').waitFor()
+    const success = { state: 'filled', usernameFilled: true, passwordFilled: true, matchKind: 'exact' }
+    await writeLogin(current)
+    expect(await callBridge(current, 'sesameShowFillStatus', success)).toBe(true)
+    await current.locator('#password').dispatchEvent('input')
+    expect(await confirmationMotion(current)).toMatchObject({ text: 'Filled!' })
+    await current.keyboard.press('Backspace')
+    expect(await confirmationMotion(current)).toMatchObject({ text: '', fade: [] })
+    await writeLogin(current)
+    await current.keyboard.press('Backspace')
+    expect(await callBridge(current, 'sesameShowFillStatus', success)).toBe(false)
+  })
 
   it('uses confirmation motion only for success and respects reduced motion', async () => {
     const current = await openFixture('/login')

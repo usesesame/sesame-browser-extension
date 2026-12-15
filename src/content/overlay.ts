@@ -380,7 +380,8 @@ export function attachInlineButton(options: OverlayOptions): () => void {
   }
 
   function presentRelayedStatus(text: string, complete = false) {
-    if (complete && (shownKind !== 'login' || !anchorField || !isLoginTarget(anchorField))) return false
+    const login = shownKind === 'login' || shownKind === 'username'
+    if (complete && (!login || !anchorField || !isLoginTarget(anchorField))) return false
     return presentStatus(text, complete)
   }
 
@@ -717,6 +718,17 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     if (filling && isFillFocus(target)) return
     if (target !== dismissedField) dismissedField = null
     observePageRoots()
+    showForField(target)
+  }
+
+  function onInput(event: Event) {
+    if (!event.isTrusted) return
+    const target = eventTargetInput(event)
+    if (!target || (!confirmation && !isLoginTarget(target)) || target !== focusedInput()) return
+    showForField(target)
+  }
+
+  function showForField(target: HTMLInputElement) {
     const safeAnchor = findSafeAnchor(target)
     if (safeAnchor) showOverlay(safeAnchor)
     else hideOverlay()
@@ -780,6 +792,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
 
   observePageRoots()
   document.addEventListener('focusin', onFocusIn, true)
+  document.addEventListener('input', onInput, true)
   document.addEventListener('focusout', onFocusOut, true)
   document.addEventListener('keydown', onKeyDown, true)
   window.addEventListener('resize', positionOverlay)
@@ -790,6 +803,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     stopped = true
     pageObserver.disconnect()
     document.removeEventListener('focusin', onFocusIn, true)
+    document.removeEventListener('input', onInput, true)
     document.removeEventListener('focusout', onFocusOut, true)
     document.removeEventListener('keydown', onKeyDown, true)
     window.removeEventListener('resize', positionOverlay)
