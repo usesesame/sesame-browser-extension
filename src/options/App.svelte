@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onDestroy, onMount } from 'svelte'
   import {
     clearPausedSites, GLOBAL_HTTPS_PATTERN, inlinePermissionMode, loadInlineSettings,
     removeAllInlinePermissions, removeLegacySitePermissions, setSitePaused,
@@ -11,7 +11,72 @@
   import { SESAME_LINKS } from '../shared/links'
   import { HELP_LINKS } from './help-links'
   import Icon from '../shared/Icon.svelte'
+  import { startPairing } from '../platform/paired-port'
+  import { profileKeys } from '../platform/pairing'
   import Switch from './Switch.svelte'
+
+  let pairing: AbortController | undefined
+  let code = ''
+  let pairMessage = ''
+  let pendingKeys: Awaited<ReturnType<typeof profileKeys>>
+  let savingPair = false
+  let expiry: ReturnType<typeof setTimeout> | undefined
+
+  function clearPairing() {
+    clearTimeout(expiry)
+    pairing?.abort()
+    pairing = undefined
+    code = ''
+    pendingKeys = undefined
+    pairMessage = ''
+  }
+
+  onDestroy(clearPairing)
+
+  async function begin() {
+    if (pairing) return
+    const attempt = new AbortController()
+    pairing = attempt
+    pairMessage = 'Connecting to Sesame…'
+    expiry = setTimeout(() => {
+      clearPairing()
+      pairMessage = 'Pairing expired. Start again in desktop Settings.'
+    }, 120_000)
+    try {
+      const offer = await startPairing(attempt.signal)
+      if (attempt.signal.aborted) return
+      code = offer.code
+      pairMessage = 'Compare this code with the desktop prompt. Approve on desktop only if they match.'
+      const keys = await offer.finish()
+      if (attempt.signal.aborted) return
+      pendingKeys = keys
+      pairMessage = 'Confirm only if you saw this same code and approved it in the Sesame desktop app.'
+    } catch {
+      if (attempt.signal.aborted) return
+      clearPairing()
+      pairMessage = 'Could not pair. Unlock the desktop app and choose Pair browser in Settings again.'
+    }
+  }
+
+  async function savePairing() {
+    if (!pendingKeys || savingPair) return
+    savingPair = true
+    clearTimeout(expiry)
+    try {
+      await profileKeys(pendingKeys)
+      clearPairing()
+      pairMessage = 'This profile is paired.'
+      desktop = { status: 'checking' }
+      diagnostic = undefined
+      if (checking) checkAfterPairing = true
+      else await checkDesktop()
+    } catch {
+      clearPairing()
+      pairMessage = 'This browser could not save the pairing. Start again.'
+    } finally {
+      savingPair = false
+    }
+  }
 
   let enabled = false
   let legacyAccess = false
@@ -21,6 +86,7 @@
   let cardSuggestionsEnabled = true
   let desktop: DesktopState = { status: 'checking' }
   let checking = false
+  let checkAfterPairing = false
   let opening = false
   let diagnostic: Record<string, unknown> | undefined
   let copied = false
@@ -57,12 +123,19 @@
         chrome.runtime.sendMessage({ type: 'sesame:connect', force: true }),
         new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 9_000)),
       ])
+      if (checkAfterPairing) return
       desktop = desktopStateFromResponse(response)
       diagnostic = (response as { diagnostic?: Record<string, unknown> } | undefined)?.diagnostic
     } catch {
+      if (checkAfterPairing) return
       desktop = { status: 'blocked', code: 'extension-response-timeout' }
+      diagnostic = undefined
     } finally {
       checking = false
+      if (checkAfterPairing) {
+        checkAfterPairing = false
+        void checkDesktop()
+      }
     }
   }
 
@@ -215,6 +288,24 @@
   </section>
 
   <section>
+    <h2>Browser pairing</h2>
+    <div class="row pairing">
+      <div class="copy" aria-live="polite">
+        {#if code}<strong>{code}</strong>{/if}
+        <p>{pairMessage || 'In the desktop app, open Settings, choose Browser, then Pair browser. Pairing again replaces the connection for this profile.'}</p>
+      </div>
+      <div class="actions">
+        {#if pairing}
+          {#if pendingKeys}<button class="btn primary" type="button" disabled={savingPair} on:click={savePairing}>Codes match</button>{/if}
+          <button class="btn" type="button" disabled={savingPair} on:click={clearPairing}>Cancel</button>
+        {:else}
+          <button class="btn" type="button" on:click={begin}>Pair with desktop</button>
+        {/if}
+      </div>
+    </div>
+  </section>
+
+  <section>
     <h2>Website access</h2>
     <div class="row">
       <div class="copy">
@@ -305,6 +396,8 @@
 
   .row { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-4) 0; border-top: 1px solid var(--border-soft); }
   .copy { flex: 1; min-width: 0; }
+  .pairing .actions { padding-left: 0; }
+  .pairing strong { font-family: var(--font-code); }
 
   .paused { margin: 0; padding: 0; list-style: none; }
   .paused li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--border-soft); color: var(--text); font-size: var(--type-3); }
@@ -332,5 +425,6 @@
   @media (max-width: 600px) {
     .options { margin: 0; padding: var(--space-5) var(--space-4); border-radius: 0; box-shadow: none; }
     .row { flex-wrap: wrap; }
+    .pairing .copy { flex-basis: 100%; }
   }
 </style>

@@ -48,6 +48,14 @@ export const READY_PRESENTATION: ConnectionPresentation = {
 }
 
 const PRESENTATIONS: Record<string, ConnectionPresentation> = {
+  'pairing-required': {
+    state: 'failed',
+    title: 'Unlock Sesame or pair this browser',
+    message: 'Unlock your vault and check again. To pair, open Browser in desktop Settings, then open the extension options.',
+    action: 'retry',
+    actionLabel: 'Check again',
+    canRetry: true,
+  },
   'host-not-found': {
     state: 'missing-host',
     title: 'Sesame desktop app not found',

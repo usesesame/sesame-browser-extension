@@ -1,3 +1,5 @@
+import { inspectProfile, installEnrollment } from './enrollment'
+import { pairTestHost } from './paired-host'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -718,6 +720,7 @@ async function mockNativeHostInWorker(fillMatchKind: 'exact' | 'wwwAlias' | 'sit
       }
     }
   }, fillMatchKind)
+  await pairTestHost(worker)
 }
 
 async function installMissingNativeHost(): Promise<void> {
@@ -805,6 +808,76 @@ async function restoreWorkerMocks(): Promise<void> {
   })
 }
 
+async function waitForPairedProfile(options: Page, timeout: number) {
+  await options.getByText('This profile is paired.', { exact: true }).waitFor({ timeout })
+  await options.getByText('Connected', { exact: true }).waitFor({ timeout })
+  expect(await inspectProfile(options)).toBe(true)
+}
+
+it.each(['reply', 'disconnect'])('rechecks after pairing while an earlier check awaits a %s', async (outcome) => {
+  const options = await context.newPage()
+  try {
+    await options.goto(`chrome-extension://${new URL(worker.url()).host}/options.html`)
+    await inspectProfile(options, true)
+    await installEnrollment(options)
+    const check = options.getByRole('button', { name: 'Check again' })
+    await check.waitFor({ timeout: 5000 })
+    await options.evaluate((outcome) => {
+      const runtime = chrome.runtime as unknown as {
+        sendMessage: (message: { type?: string; force?: boolean }) => Promise<unknown>
+      }
+      const original = runtime.sendMessage.bind(chrome.runtime)
+      let pending = true
+      runtime.sendMessage = async (message) => {
+        if (message.type !== 'sesame:connect') return original(message)
+        if (!message.force) throw new Error('Expected a forced check')
+        if (!pending) return { state: 'ready' }
+        await new Promise<void>((resolve) => window.addEventListener('finish-check', () => resolve(), { once: true }))
+        pending = false
+        if (outcome === 'disconnect') throw new Error('Disconnected')
+        return { state: 'unavailable', diagnostic: { code: 'pairing-required' } }
+      }
+    }, outcome)
+    await options.getByRole('button', { name: 'Pair with desktop' }).click()
+    const match = options.getByRole('button', { name: 'Codes match' })
+    await match.waitFor({ timeout: 5000 })
+    await check.click()
+    await options.getByRole('button', { name: 'Checking…' }).waitFor({ timeout: 2000 })
+    await match.click()
+    await options.getByText('This profile is paired.').waitFor({ timeout: 5000 })
+    await options.evaluate(() => window.dispatchEvent(new Event('finish-check')))
+    await waitForPairedProfile(options, 5000)
+    expect(await options.getByRole('button', { name: 'Copy details for support' }).count()).toBe(0)
+  } finally {
+    await inspectProfile(options, true)
+    await options.close()
+  }
+}, 30000)
+
+it('stores nonextractable profile keys only after a desktop proof and matching code confirmation', async () => {
+  const options = await context.newPage()
+  try {
+    await options.goto(`chrome-extension://${new URL(worker.url()).host}/options.html`)
+    await inspectProfile(options, true)
+    await installEnrollment(options)
+    const begin = options.getByRole('button', { name: 'Pair with desktop' })
+    const match = options.getByRole('button', { name: 'Codes match' })
+    await begin.click()
+    await match.waitFor({ timeout: 5000 })
+    expect(await inspectProfile(options)).toBe(false)
+    await options.getByRole('button', { name: 'Cancel', exact: true }).click()
+    expect(await inspectProfile(options)).toBe(false)
+    await begin.click()
+    await match.click({ timeout: 5000 })
+    await options.getByText('This profile is paired.').waitFor({ timeout: 5000 })
+    await options.reload()
+    expect(await inspectProfile(options)).toBe(true)
+    expect(await inspectProfile(options, true)).toBe(false)
+  } finally {
+    await options.close()
+  }
+}, 20000)
+
 beforeAll(async () => {
   if (!existsSync(extensionDir)) {
     throw new Error('dist/integration is missing: run npm run build:integration first')
@@ -842,8 +915,9 @@ beforeAll(async () => {
   }
   context = await chromium.launchPersistentContext(profileDir, {
     executablePath: findChromiumExecutable(),
+    headless: !manualNativeFill,
     args: [
-      '--headless=new',
+      ...(manualNativeFill ? [] : ['--headless=new']),
       '--no-sandbox',
       '--disable-dev-shm-usage',
       '--ignore-certificate-errors',
@@ -2047,6 +2121,7 @@ describe('extension browser suite', () => {
       }
       tabs.query = async () => [{ id: expectedTabId, url }]
     }, { tabId, url: fixtureUrl })
+    await pairTestHost(worker)
 
     const popup = await openReadyPopup(extensionId, tabId, fixtureUrl)
     try {
@@ -2114,6 +2189,7 @@ describe('extension browser suite', () => {
       }
       tabs.query = async () => [{ id: expectedTabId, url }]
     }, { tabId, url: fixtureUrl })
+    await pairTestHost(worker)
 
     const popup = await openReadyPopup(extensionId, tabId, fixtureUrl)
     try {
@@ -2703,20 +2779,20 @@ describe('extension browser suite', () => {
     const popup = await context.newPage()
     await popup.goto(`chrome-extension://${extensionId}/popup.html`)
     try {
-      const connection = await popup.evaluate(async () => chrome.runtime.sendMessage({
-        type: 'sesame:connect',
-        force: true,
-      }) as {
-        state?: string
-        capabilities?: { desktopAvailable?: boolean }
-        diagnostic?: { code?: string; host?: string }
+      await inspectProfile(popup, true)
+      const status = await popup.evaluate(async () => {
+        const requestId = crypto.randomUUID()
+        const reply = await chrome.runtime.sendNativeMessage('app.usesesame.browser', {
+          type: 'capabilities', version: 9, requestId,
+        })
+        return { matched: reply.requestId === requestId, installed: reply.installed, available: reply.desktopAvailable }
       })
-      expect(connection?.diagnostic?.host).toBe('app.usesesame.browser')
-      expect(connection?.diagnostic?.code).toBe('connected')
-      expect(['desktop-offline', 'ready']).toContain(connection?.state)
-      if (nativeHostExpectsDesktop) {
-        expect(connection?.capabilities?.desktopAvailable).toBe(true)
-      }
+      expect(status).toMatchObject({ matched: true, installed: true })
+      expect(typeof status.available).toBe('boolean')
+      if (nativeHostExpectsDesktop) expect(status.available).toBe(true)
+      const result = await popup.evaluate(async () => chrome.runtime.sendMessage({ type: 'sesame:connect', force: true }))
+      expect(result?.state).not.toBe('ready')
+      expect(result?.diagnostic?.code).toBe(status.available ? 'pairing-required' : 'desktop-unavailable')
     } finally {
       if (!popup.isClosed()) await popup.close()
     }
@@ -2725,6 +2801,16 @@ describe('extension browser suite', () => {
   it.skipIf(!manualNativeFill)('saves and fills a disposable login through the registered native host', async () => {
     await useRegisteredNativeHost()
     const extensionId = new URL(worker.url()).host
+    const options = await context.newPage()
+    try {
+      await options.goto(`chrome-extension://${extensionId}/options.html`)
+      await options.bringToFront()
+      await options.getByRole('button', { name: 'Codes match' }).waitFor({ timeout: 240000 })
+      await waitForPairedProfile(options, 120000)
+      worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker', { timeout: 15000 })
+    } finally {
+      await options.close()
+    }
     const fixture = await openFixture('/registration')
     await fixture.fill('#email', 'jamie@example.test')
     const registrationUrl = fixture.url()
@@ -2775,5 +2861,5 @@ describe('extension browser suite', () => {
       if (!fillPopup.isClosed()) await fillPopup.close()
       await restoreWorkerMocks()
     }
-  }, 660000)
+  }, 1200000)
 })

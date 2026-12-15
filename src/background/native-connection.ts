@@ -508,7 +508,7 @@ export function connectOnce(
 
     port.onDisconnect.addListener(() => {
       if (!finished) {
-        finish(browser.runtime.lastError ? classifyRuntimeError(browser.runtime.lastError) : 'host-disconnected')
+        finish(port?.failure ?? (browser.runtime.lastError ? classifyRuntimeError(browser.runtime.lastError) : 'host-disconnected'))
       }
     })
 
@@ -553,7 +553,7 @@ export function connectOnce(
       finish('invalid-response')
     })
 
-    timeout = setTimeout(() => finish('timeout'), options.timeoutMs)
+    timeout = setTimeout(() => finish(port?.failure ?? 'timeout'), options.timeoutMs)
 
     try {
       port.postMessage(request)

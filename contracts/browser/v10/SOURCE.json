@@ -1,0 +1,18 @@
+{
+  "contractTag": "browser-protocol-v10",
+  "sourceRepository": "usesesame/sesame-desktop",
+  "sourcePath": "src-tauri/contracts/browser/v10",
+  "implementationSourceCommit": "17e72ebebe87c59158738f3560cb81534c29b357",
+  "vendoredAt": "2026-12-15",
+  "publication": {
+    "repository": "usesesame/sesame-desktop",
+    "trackingRef": "main",
+    "note": "Publish only after the desktop main branch has the matching protocol files."
+  },
+  "files": {
+    "contract.json": "b9a11bd4f1abd8e34df27b01307216e8b1034d74baf39d7e259a605c83bb1f0a",
+    "request.schema.json": "5df329a88809dd474d8c2fa6d7439a31f74b0a354b1aef534613d2da3c382565",
+    "response.schema.json": "e12f0b383337b500293e127fee33a36ee4b6f0aafce3b9292e77fe6964f10bc7",
+    "vectors.json": "770c025e070cbc2916d183b0d58c2908c84109de9ed4d31dc348fd3ebbb71128"
+  }
+}

@@ -43,6 +43,7 @@ const OVERLAY_CSS = `
         .card{display:inline-flex;align-items:center;gap:8px;padding:6px 8px 6px 6px;
           font-family:var(--font-ui);background:var(--surface);color:var(--text-heading);
           border:1px solid var(--border);border-radius:var(--radius-md);box-shadow:var(--shadow-pop)}
+        .card:has(.status:not(:empty)){flex-wrap:wrap;max-width:calc(100vw - 32px)}
         .mark{display:inline-grid;place-items:center;width:22px;height:22px;flex:0 0 22px;border-radius:var(--radius-sm);
           background:var(--gold);color:var(--gold-mark-text)}
         .mark svg{display:block;width:15px;height:15px}
@@ -325,7 +326,10 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     codeButton = codeFill
     choice = generate
     status = statusNode
-    statusPresenter = (text) => { statusNode.textContent = text }
+    statusPresenter = (text) => {
+      statusNode.textContent = text
+      positionOverlay()
+    }
     ;(globalThis as OverlayGlobal).sesameOverlayPresentStatus = statusPresenter
     card.addEventListener('mousedown', preventFieldBlur)
     fill.addEventListener('click', onFillClick)
@@ -560,6 +564,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     } finally {
       filling = false
       renderState()
+      if (registrationMode) positionOverlay()
     }
   }
 
@@ -926,6 +931,8 @@ export function identityFillMessage(result: unknown): string {
   return fillMessage(result)
 }
 
+const UNCONFIRMED_WRITE_MESSAGE = 'Sesame did not confirm the change. Check your vault before trying again.'
+
 export function createMessage(result: unknown): string {
   const lookalike = lookalikeWarningForResult(result)
   if (lookalike) return lookalike
@@ -935,6 +942,7 @@ export function createMessage(result: unknown): string {
       : 'Sesame saved a new login. Submit the form, then confirm in Sesame.'
   }
   const code = recordString(result, 'code')
+  if (code === 'write-unconfirmed') return UNCONFIRMED_WRITE_MESSAGE
   if (code === 'password-change-form') return 'Choose Change password in the Sesame popup for this form.'
   if (code === 'not-registration-form') return 'This is not a sign-up form. Nothing was filled.'
   if (code === 'multiple-matches') return 'More than one form is visible. Sesame did not guess.'
@@ -957,6 +965,7 @@ export function changeMessage(result: unknown): string {
   const lookalike = lookalikeWarningForResult(result)
   if (lookalike) return lookalike
   const code = recordString(result, 'code')
+  if (code === 'write-unconfirmed') return UNCONFIRMED_WRITE_MESSAGE
   if (code === 'not-password-change-form') return 'This is not a password-change form. Nothing was filled.'
   if (code === 'no-match') return 'No saved login matches this site.'
   if (code === 'multiple-matches') return 'More than one form is visible. Sesame did not guess.'
