@@ -2386,6 +2386,14 @@ describe('extension browser suite', () => {
       expect(notice!.y - submit!.y - submit!.height).toBeLessThan(20)
       expect(notice!.x).toBeGreaterThanOrEqual(0)
       expect(notice!.x + notice!.width).toBeLessThanOrEqual(320)
+      await current.keyboard.press('Backspace')
+      await current.evaluate(() => document.body.append(document.createElement('span')))
+      const prompt = await host.boundingBox()
+      expect(prompt!.y).toBeGreaterThanOrEqual(submit!.y + submit!.height)
+      expect(await current.locator('#signin').evaluate((button) => {
+        const bounds = button.getBoundingClientRect()
+        return document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2) === button
+      })).toBe(true)
     } finally {
       await current.close()
     }

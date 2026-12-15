@@ -379,9 +379,12 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     releaseGate.rearm()
   }
 
+  function isLoginPrompt() {
+    return shownKind === 'login' || shownKind === 'username'
+  }
+
   function presentRelayedStatus(text: string, complete = false) {
-    const login = shownKind === 'login' || shownKind === 'username'
-    if (complete && (!login || !anchorField || !isLoginTarget(anchorField))) return false
+    if (complete && (!isLoginPrompt() || !anchorField || !isLoginTarget(anchorField))) return false
     return presentStatus(text, complete)
   }
 
@@ -457,9 +460,10 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     const below = bounds.bottom + gap
     const fits = (y: number) => y >= margin && y + height <= window.innerHeight - margin
     let top = fits(below) ? below : above
-    if (confirmation && width > 0 && height > 0) {
+    if ((confirmation || isLoginPrompt()) && width > 0 && height > 0) {
       const form = formOf(anchorField)?.getBoundingClientRect()
-      const candidates = confirmation.position.above ? [above, below] : [below, above]
+      const preferAbove = confirmation?.position.above ?? !fits(below)
+      const candidates = preferAbove ? [above, below] : [below, above]
       if (form) candidates.splice(1, 0, form.bottom + gap, form.top - height - gap)
       top = candidates.find((y) => fits(y) && !coversControl(left, y, width, height))
         ?? Math.min(top, window.innerHeight - height - margin)
