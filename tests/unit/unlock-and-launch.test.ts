@@ -356,6 +356,27 @@ describe('one-click auto-launch when the desktop is closed', () => {
     expect(requests).toHaveLength(1)
   })
 
+  it.each([false, true])('rejects a ready reply delivered at the deadline after lock = %s', async (locked) => {
+    let now = 0
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now)
+    try {
+      const { browser, requests } = fakeBrowser([
+        { reply: (req) => ({ version: req.version, requestId: req.requestId, type: 'fill-unavailable', reason: 'desktopUnavailable' }) },
+        { reply: (req) => ({ ...req, type: 'activated', opened: true }) },
+        ...(locked ? [{ reply: (req: Record<string, unknown>) => ({ ...req, installed: true, desktopAvailable: true, locked: true }) }] : []),
+        { reply: (req) => {
+          now = locked ? 61_000 : 20_000
+          return { ...req, installed: true, desktopAvailable: true, locked: false }
+        } },
+      ])
+      const result = await requestFill(browser, origin, { sleep: async ms => { now += ms } })
+      expect(requests.filter(request => request.type === 'fill')).toHaveLength(1)
+      expect(result).toEqual({ ok: false, code: locked ? 'vault-locked' : 'desktop-unavailable' })
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   it('stops after 60 seconds of lock even when the last probe hangs', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
     try {
@@ -365,8 +386,11 @@ describe('one-click auto-launch when the desktop is closed', () => {
         { reply: (req) => ({ ...req, installed: true, desktopAvailable: true, locked: true }) },
         {},
       ])
-      const pending = requestFill(browser, origin)
-      await vi.advanceTimersByTimeAsync(61_000)
+      let done = false
+      const pending = requestFill(browser, origin).finally(() => { done = true })
+      await vi.advanceTimersByTimeAsync(60_999)
+      expect(done).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
       await expect(pending).resolves.toMatchObject({ ok: false, code: 'vault-locked' })
       expect(requests.filter((request) => request.type === 'fill')).toHaveLength(1)
     } finally {

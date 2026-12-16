@@ -178,7 +178,45 @@ describe('the native transport', () => {
       expect(result).toMatchObject(mode === 'locked'
         ? { ok: true, capabilities: { locked: true } }
         : { ok: false, code: 'pairing-required' })
-      expect(raw.postMessage).toHaveBeenCalledTimes(['invalid', 'unpaired'].includes(mode) ? 1 : 2)
+      const expectedCalls = mode === 'revoked' ? 3 : ['invalid', 'unpaired'].includes(mode) ? 1 : 2
+      expect(raw.postMessage).toHaveBeenCalledTimes(expectedCalls)
+    }
+  })
+
+  it.each(['fill', 'capabilities'])('requires a fresh proof if unlock overlaps a %s challenge', async (type) => {
+    const { keys, exchange } = await profile()
+    for (const mode of ['valid', 'forged', 'cancelled']) {
+      const raw = transport()
+      const port = pairedPort(raw.port, async () => keys)
+      const clients: string[] = []
+      const sent: string[] = []
+      raw.postMessage.mockImplementation((message) => {
+        sent.push(message.body?.type ?? message.type)
+        if (message.type === 'capabilities') {
+          raw.reply({ ...message, installed: true, desktopAvailable: true, locked: false })
+          if (mode === 'cancelled') port.disconnect()
+        } else if (message.body.type === 'challenge' && clients.push(message.body.client) === 1) {
+          raw.reply({ version: 10, result: 'refused', value: '' })
+        } else if (mode === 'forged') {
+          raw.reply({ version: 10, result: 'challenge', value: encode(new Uint8Array(64)) })
+        } else {
+          void exchange(message.body).then(raw.reply)
+        }
+      })
+      const received = vi.fn()
+      const failed = vi.fn()
+      port.onMessage.addListener(received)
+      port.onDisconnect.addListener(failed)
+      port.postMessage({ type, version: type === 'fill' ? 7 : 9, requestId: save.requestId })
+      if (mode === 'cancelled') {
+        await vi.waitFor(() => expect(raw.port.disconnect).toHaveBeenCalledOnce())
+        expect(sent).toEqual(['challenge', 'capabilities'])
+        continue
+      }
+      await vi.waitFor(() => expect(received.mock.calls.length + failed.mock.calls.length).toBe(1))
+      expect(new Set(clients).size).toBe(2)
+      expect(sent).toEqual(['challenge', 'capabilities', 'challenge', ...(mode === 'valid' ? ['sealed'] : [])])
+      expect(received).toHaveBeenCalledTimes(mode === 'valid' ? 1 : 0)
     }
   })
 

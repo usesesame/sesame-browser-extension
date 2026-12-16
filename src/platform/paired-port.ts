@@ -10,6 +10,7 @@ export function pairedPort(port: NativePort, load = profileKeys): NativePort {
   const replies = new Set<(response: unknown) => void>()
   const failures = new Set<() => void>()
   let failure: string | undefined
+  let unlockedDuringChallenge = false
 
   function stop() {
     stopped = true
@@ -32,11 +33,12 @@ export function pairedPort(port: NativePort, load = profileKeys): NativePort {
     if (body.type === 'challenge' && isRecord(raw) && raw.version === PAIRED_PROTOCOL_VERSION
       && raw.value === '' && Object.keys(raw).length === 3) {
       if (raw.result === 'offline') failure = 'desktop-unavailable'
-      if (raw.result === 'refused') {
+      if (raw.result === 'refused' && !unlockedDuringChallenge) {
         const probe = makeRequest('capabilities')
         const status = safeNativeResponse(await post(probe), probe)
-        if (status.ok && 'capabilities' in status && status.capabilities.locked === true) {
-          failure = 'vault-locked'
+        if (status.ok && 'capabilities' in status) {
+          if (status.capabilities.locked === true) failure = 'vault-locked'
+          if (status.capabilities.locked === false) unlockedDuringChallenge = true
         }
       }
     }
@@ -70,9 +72,13 @@ export function pairedPort(port: NativePort, load = profileKeys): NativePort {
     }
     try {
       const write = ['save', 'create', 'change', 'pending'].includes(String(request.type))
-      const response = await pairedExchange(keys, request, (body) => {
+      const exchange = () => pairedExchange(keys, request, (body) => {
         if (write && body.type === 'sealed') failure = 'write-unconfirmed'
         return send(body)
+      })
+      const response = await exchange().catch((error: unknown) => {
+        if (stopped || !unlockedDuringChallenge) throw error
+        return exchange()
       })
       failure = undefined
       return response

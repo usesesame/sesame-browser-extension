@@ -205,6 +205,7 @@ async function waitForDesktopAfterLaunch(
       signal: options.signal,
     })
     if (options.signal?.aborted) return { ok: false, code: 'cancelled' }
+    if (performance.now() >= deadline) break
     if (!probe.ok) {
       if (TRANSIENT_PROBE_ERRORS.has(probe.code)) continue
       return probe
