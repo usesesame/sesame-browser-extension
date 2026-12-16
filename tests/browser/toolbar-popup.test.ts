@@ -179,15 +179,16 @@ async function installDeferredNativeHost(): Promise<void> {
   await worker.evaluate(() => {
     const target = globalThis as typeof globalThis & {
       __sesameDeferred?: {
+        connectNative: () => unknown
         requests: number
         cancelled: number
         delivered: number
         release: () => void
       }
     }
-    const runtime = chrome.runtime as unknown as { connectNative: unknown }
     const waiting: Array<{ deliver: () => void; port: { closed: boolean; delivered: boolean; waiting: boolean } }> = []
     const state = {
+      connectNative,
       requests: 0,
       cancelled: 0,
       delivered: 0,
@@ -202,7 +203,7 @@ async function installDeferredNativeHost(): Promise<void> {
       },
     }
     target.__sesameDeferred = state
-    runtime.connectNative = () => {
+    function connectNative() {
       const messageListeners: Array<(message: unknown) => void> = []
       const port = { closed: false, delivered: false, waiting: false }
       const listeners = (message: unknown) => messageListeners.forEach((listener) => listener(message))
@@ -288,7 +289,7 @@ async function approvePendingRequests(): Promise<void> {
 
 async function restoreNativeHost(): Promise<void> {
   await worker.evaluate(() => {
-    const target = globalThis as typeof globalThis & { __sesameDeferred?: unknown; __sesameOriginalConnectNative?: unknown }
+    const target = globalThis as typeof globalThis & { __sesameDeferred?: unknown }
     const runtime = chrome.runtime as unknown as { connectNative: unknown }
     runtime.connectNative = () => { throw new Error('Specified native messaging host not found.') }
     delete target.__sesameDeferred
@@ -360,6 +361,7 @@ beforeAll(async () => {
     ],
   })
   worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker', { timeout: 15000 })
+  await restoreNativeHost()
   extensionId = new URL(worker.url()).host
   debugPort = await waitForDebugPort()
 })
@@ -409,6 +411,32 @@ describe('toolbar popup lifecycle', () => {
         content: document.documentElement.scrollWidth,
       })`)).toEqual({ width: 340, content: 340 })
       expect((await nativeCounts()).requests).toBe(0)
+    } finally {
+      await finish(page, popup)
+    }
+  }, 40000)
+
+  it.each([
+    ['locked', 'Unlock and fill login'],
+    ['offline', 'Open Sesame and fill login'],
+  ] as const)('continues a %s fill after the popup closes and waits for approval', async (initial, label) => {
+    const page = await openFixture('/login')
+    await installDeferredNativeHost()
+    const desktop = await pairTestHost(worker, initial)
+    const popup = await openToolbarPopup()
+    try {
+      await waitForPopupButton(popup, label)
+      expect(await desktop.activations()).toBe(0)
+      await popup.click(label)
+      await expect.poll(desktop.activations).toBe(1)
+      await closePopupAndSettle(popup)
+      expect((await nativeCounts()).requests).toBe(0)
+      await desktop.unlock()
+      await expect.poll(async () => (await nativeCounts()).requests, { timeout: 10000 }).toBe(1)
+      expect(await fieldValue(page, 'password')).toBe('')
+      await approvePendingRequests()
+      await expect.poll(() => fieldValue(page, 'password')).toBe(approvedPassword)
+      expect(await desktop.activations()).toBe(1)
     } finally {
       await finish(page, popup)
     }
@@ -600,7 +628,9 @@ describe('card suggestions setting', () => {
 describe('a popup fill result after the popup closed', () => {
   async function answerFillsWithLookalike(lookalike: string): Promise<void> {
     await worker.evaluate((host) => {
-      const runtime = chrome.runtime as unknown as { connectNative: (name: string) => { onMessage: { addListener: (callback: (message: unknown) => void) => void } } }
+      const { __sesameDeferred: runtime } = globalThis as typeof globalThis & {
+        __sesameDeferred: { connectNative: (name: string) => { onMessage: { addListener: (callback: (message: unknown) => void) => void } } }
+      }
       const deferred = runtime.connectNative
       runtime.connectNative = (name) => {
         const port = deferred(name)

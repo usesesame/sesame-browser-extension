@@ -1,6 +1,6 @@
 import type { NativePort } from './chrome'
 import { beginPairing, pairedExchange, profileKeys } from './pairing'
-import { isNativeRequest, NATIVE_HOST, PAIRED_PROTOCOL_VERSION, safeNativeResponse } from '../protocol/native'
+import { isNativeRequest, makeRequest, NATIVE_HOST, PAIRED_PROTOCOL_VERSION, safeNativeResponse } from '../protocol/native'
 import { isRecord } from '../shared/values'
 
 export function pairedPort(port: NativePort, load = profileKeys): NativePort {
@@ -10,6 +10,7 @@ export function pairedPort(port: NativePort, load = profileKeys): NativePort {
   const replies = new Set<(response: unknown) => void>()
   const failures = new Set<() => void>()
   let failure: string | undefined
+  let unlockedDuringChallenge = false
 
   function stop() {
     stopped = true
@@ -30,8 +31,16 @@ export function pairedPort(port: NativePort, load = profileKeys): NativePort {
   async function send(body: Record<string, string>) {
     const raw = await post({ version: PAIRED_PROTOCOL_VERSION, body })
     if (body.type === 'challenge' && isRecord(raw) && raw.version === PAIRED_PROTOCOL_VERSION
-      && raw.result === 'offline' && raw.value === '' && Object.keys(raw).length === 3) {
-      failure = 'desktop-unavailable'
+      && raw.value === '' && Object.keys(raw).length === 3) {
+      if (raw.result === 'offline') failure = 'desktop-unavailable'
+      if (raw.result === 'refused' && !unlockedDuringChallenge) {
+        const probe = makeRequest('capabilities')
+        const status = safeNativeResponse(await post(probe), probe)
+        if (status.ok && 'capabilities' in status) {
+          if (status.capabilities.locked === true) failure = 'vault-locked'
+          if (status.capabilities.locked === false) unlockedDuringChallenge = true
+        }
+      }
     }
     return raw
   }
@@ -63,15 +72,20 @@ export function pairedPort(port: NativePort, load = profileKeys): NativePort {
     }
     try {
       const write = ['save', 'create', 'change', 'pending'].includes(String(request.type))
-      const response = await pairedExchange(keys, request, (body) => {
+      const exchange = () => pairedExchange(keys, request, (body) => {
         if (write && body.type === 'sealed') failure = 'write-unconfirmed'
         return send(body)
+      })
+      const response = await exchange().catch((error: unknown) => {
+        if (stopped || !unlockedDuringChallenge) throw error
+        return exchange()
       })
       failure = undefined
       return response
     } catch (error) {
-      if (request.type === 'capabilities' && failure === 'desktop-unavailable') {
-        return { ...probe, installed: true, desktopAvailable: false }
+      if (request.type === 'capabilities') {
+        if (failure === 'desktop-unavailable') return { ...probe, installed: true, desktopAvailable: false }
+        if (failure === 'vault-locked') return { ...probe, installed: true, desktopAvailable: true, locked: true }
       }
       throw error
     }

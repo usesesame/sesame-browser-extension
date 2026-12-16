@@ -1,7 +1,16 @@
 import type { Worker } from 'playwright-core'
 
-export async function pairTestHost(worker: Worker) {
-  await worker.evaluate(async () => {
+type DesktopState = 'offline' | 'locked' | 'ready'
+type TestWorker = typeof globalThis & {
+  testDesktop: { state: DesktopState; activations: number }
+  __sesameDeferred?: { connectNative: (name: string) => chrome.runtime.Port }
+}
+
+export async function pairTestHost(worker: Worker, initial: DesktopState = 'ready') {
+  await worker.evaluate(async (state: DesktopState) => {
+    const desktop = { state, activations: 0 }
+    const target = globalThis as TestWorker
+    target.testDesktop = desktop
     const encode = (raw: ArrayBuffer | Uint8Array) =>
       btoa(String.fromCharCode(...new Uint8Array(raw))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
     const decode = (value: string) =>
@@ -28,7 +37,7 @@ export async function pairTestHost(worker: Worker) {
       return subtle.deriveBits({ name: 'HKDF', salt: encoder.encode(label), hash: 'SHA-256', info: encoder.encode(info) }, secret, 256)
     }
     const runtime = chrome.runtime as unknown as { connectNative: (name: string) => chrome.runtime.Port }
-    const connect = runtime.connectNative
+    const connect = target.__sesameDeferred?.connectNative ?? runtime.connectNative
     runtime.connectNative = (name) => {
       const inner = connect(name)
       const listeners = new Set<(message: unknown) => void>()
@@ -47,10 +56,21 @@ export async function pairTestHost(worker: Worker) {
           removeListener(listener: (message: unknown) => void) { listeners.delete(listener) },
         },
         async postMessage(frame: { version: number; type?: string; body: Record<string, string> }) {
+          if (frame.type === 'activate' && desktop.state !== 'ready') {
+            desktop.activations += 1
+            desktop.state = 'locked'
+            return send({ ...frame, type: 'activated', opened: true })
+          }
+          if (frame.type === 'capabilities' && desktop.state === 'locked') {
+            return send({ ...frame, installed: true, desktopAvailable: true, locked: true })
+          }
           if (frame.type === 'activate') return inner.postMessage(frame)
           const b = frame.body
           if (frame.version !== 10 || b.id !== id) throw new Error('Unpaired request')
           if (b.type === 'challenge' && !context) {
+            if (desktop.state !== 'ready') {
+              return send({ version: 10, result: desktop.state === 'offline' ? 'offline' : 'refused', value: '' })
+            }
             const proof = crypto.getRandomValues(new Uint8Array(64))
             context = [label, id, b.client, encode(proof.slice(0, 32))].join('/')
             proof.set(new Uint8Array(await derive('challenge/' + context)), 32)
@@ -66,5 +86,9 @@ export async function pairTestHost(worker: Worker) {
         },
       } as unknown as chrome.runtime.Port
     }
-  })
+  }, initial)
+  return {
+    activations: () => worker.evaluate(() => (globalThis as TestWorker).testDesktop.activations),
+    unlock: () => worker.evaluate(() => { (globalThis as TestWorker).testDesktop.state = 'ready' }),
+  }
 }
