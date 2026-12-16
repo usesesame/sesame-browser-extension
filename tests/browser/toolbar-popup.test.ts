@@ -397,6 +397,23 @@ const fieldValue = (page: Page, id: string) =>
   page.evaluate((target) => (document.getElementById(target) as HTMLInputElement).value, id)
 
 describe('toolbar popup lifecycle', () => {
+  it('opens at full width without horizontal scrolling before a fill', async () => {
+    const page = await openFixture('/login')
+    await installDeferredNativeHost()
+    await pairTestHost(worker)
+    const popup = await openToolbarPopup()
+    try {
+      await waitForPopupButton(popup, 'Fill login')
+      await expect.poll(() => popup.evaluate(`({
+        width: document.documentElement.clientWidth,
+        content: document.documentElement.scrollWidth,
+      })`)).toEqual({ width: 340, content: 340 })
+      expect((await nativeCounts()).requests).toBe(0)
+    } finally {
+      await finish(page, popup)
+    }
+  }, 40000)
+
   it('fills when the desktop approves while the popup stays open', async () => {
     const { page, popup } = await startPopupFill('/login', 'Fill login')
     try {
