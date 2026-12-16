@@ -1,7 +1,10 @@
 import type { Worker } from 'playwright-core'
 
 type DesktopState = 'offline' | 'locked' | 'ready'
-type TestWorker = typeof globalThis & { testDesktop: { state: DesktopState; activations: number } }
+type TestWorker = typeof globalThis & {
+  testDesktop: { state: DesktopState; activations: number }
+  __sesameDeferred?: { connectNative: (name: string) => chrome.runtime.Port }
+}
 
 export async function pairTestHost(worker: Worker, initial: DesktopState = 'ready') {
   await worker.evaluate(async (state: DesktopState) => {
@@ -34,7 +37,7 @@ export async function pairTestHost(worker: Worker, initial: DesktopState = 'read
       return subtle.deriveBits({ name: 'HKDF', salt: encoder.encode(label), hash: 'SHA-256', info: encoder.encode(info) }, secret, 256)
     }
     const runtime = chrome.runtime as unknown as { connectNative: (name: string) => chrome.runtime.Port }
-    const connect = runtime.connectNative
+    const connect = target.__sesameDeferred?.connectNative ?? runtime.connectNative
     runtime.connectNative = (name) => {
       const inner = connect(name)
       const listeners = new Set<(message: unknown) => void>()
