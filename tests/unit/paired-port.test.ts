@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { probeNativeHost, requestChange, requestCreate, requestSave } from '../../src/background/native-connection'
+import { probeNativeHost, requestChange, requestCreate, requestPending, requestSave } from '../../src/background/native-connection'
 import { showFillStatus } from '../../src/content/overlay'
 import { generatedMessage } from '../../src/popup/generated-messages'
 import type { Browser, NativePort } from '../../src/platform/chrome'
@@ -156,6 +156,49 @@ describe('the native transport', () => {
       if (enrolled) expect(result).toMatchObject({ ok: true, capabilities: { desktopAvailable: false } })
       else expect(result).toMatchObject({ ok: false, code: 'desktop-unavailable' })
       expect(raw.postMessage).toHaveBeenCalledOnce()
+    }
+  })
+
+  it('distinguishes a locked vault from revoked keys, malformed refusals and stale public status', async () => {
+    const { keys } = await profile()
+    for (const mode of ['revoked', 'invalid', 'stale', 'locked', 'unpaired']) {
+      const raw = transport()
+      raw.postMessage.mockImplementation((message) => {
+        if (message.body) {
+          raw.reply({ version: 10, result: 'refused', value: '', ...(mode === 'invalid' ? { extra: true } : {}) })
+        } else {
+          raw.reply({ ...message, installed: true, desktopAvailable: true, locked: mode !== 'revoked',
+            requestId: mode === 'stale' ? 'unrelated' : message.requestId })
+        }
+      })
+      const browser = {
+        runtime: { connectNative: () => pairedPort(raw.port, async () => mode === 'unpaired' ? undefined : keys) },
+      } as unknown as Browser
+      const result = await probeNativeHost(browser)
+      expect(result).toMatchObject(mode === 'locked'
+        ? { ok: true, capabilities: { locked: true } }
+        : { ok: false, code: 'pairing-required' })
+      expect(raw.postMessage).toHaveBeenCalledTimes(['invalid', 'unpaired'].includes(mode) ? 1 : 2)
+    }
+  })
+
+  it('does not open Sesame for passive reports or retry a refusal after a sealed write', async () => {
+    const { keys, exchange } = await profile()
+    for (const passive of [true, false]) {
+      const raw = transport()
+      const sent: string[] = []
+      raw.postMessage.mockImplementation((message) => {
+        sent.push(message.body?.type ?? message.type)
+        if (message.type === 'capabilities') raw.reply({ ...message, installed: true, desktopAvailable: true, locked: true })
+        else if (!passive && message.body?.type === 'challenge') void exchange(message.body).then(raw.reply)
+        else raw.reply({ version: 10, result: 'refused', value: '' })
+      })
+      const browser = { runtime: { connectNative: () => pairedPort(raw.port, async () => keys) } } as unknown as Browser
+      const result = passive
+        ? await requestPending(browser, save.origin, 'fictional-handle-for-examples-only-AAAAAAAA', 'filled')
+        : await requestSave(browser, save.origin, { password: save.password, kind: 'new' })
+      expect(result).toMatchObject({ ok: false, code: passive ? 'vault-locked' : 'write-unconfirmed' })
+      expect(sent).toEqual(passive ? ['challenge', 'capabilities'] : ['challenge', 'sealed'])
     }
   })
 

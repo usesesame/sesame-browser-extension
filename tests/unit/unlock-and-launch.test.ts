@@ -222,6 +222,7 @@ describe('one-click auto-launch when the desktop is closed', () => {
           locked: true,
         }),
       },
+      { reply: (req) => ({ ...req, installed: true, desktopAvailable: true, locked: false }) },
       {
         reply: (req) => ({
           version: req.version,
@@ -240,7 +241,7 @@ describe('one-click auto-launch when the desktop is closed', () => {
       credential: { username: 'casey@example.test', password: 'fictional-strong-password-1' },
       matchKind: 'exact',
     })
-    expect(requests.map((req) => req.type)).toEqual(['fill', 'activate', 'capabilities', 'capabilities', 'fill'])
+    expect(requests.map((req) => req.type)).toEqual(['fill', 'activate', 'capabilities', 'capabilities', 'capabilities', 'fill'])
   })
 
   it('auto-launches on totp and pending accepted, but not on background pending filled reports', async () => {
@@ -327,6 +328,47 @@ describe('one-click auto-launch when the desktop is closed', () => {
       expect(done).toBe(false)
       await vi.advanceTimersByTimeAsync(1)
       await expect(pending).resolves.toEqual({ ok: false, code: 'desktop-unavailable' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('cancels during unlock without sending the operation again', async () => {
+    const controller = new AbortController()
+    const { browser, requests } = fakeBrowser([
+      { reply: (req) => ({ version: req.version, requestId: req.requestId, type: 'fill-unavailable', reason: 'desktopUnavailable' }) },
+      { reply: (req) => ({ ...req, type: 'activated', opened: true }) },
+      { reply: (req) => ({ ...req, installed: true, desktopAvailable: true, locked: true }) },
+    ])
+    const result = await requestFill(browser, origin, {
+      signal: controller.signal,
+      sleep: async () => { if (requests.length === 3) controller.abort() },
+    })
+    expect(result).toEqual({ ok: false, code: 'cancelled' })
+    expect(requests.map((request) => request.type)).toEqual(['fill', 'activate', 'capabilities'])
+  })
+
+  it('does not reopen the desktop if it locks after receiving the fill', async () => {
+    const { browser, requests } = fakeBrowser([
+      { reply: (req) => ({ version: req.version, requestId: req.requestId, type: 'fill-unavailable', reason: 'locked' }) },
+    ])
+    await expect(requestFill(browser, origin)).resolves.toEqual({ ok: false, code: 'vault-locked' })
+    expect(requests).toHaveLength(1)
+  })
+
+  it('stops after 60 seconds of lock even when the last probe hangs', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      const { browser, requests } = fakeBrowser([
+        { reply: (req) => ({ version: req.version, requestId: req.requestId, type: 'fill-unavailable', reason: 'desktopUnavailable' }) },
+        { reply: (req) => ({ ...req, type: 'activated', opened: true }) },
+        { reply: (req) => ({ ...req, installed: true, desktopAvailable: true, locked: true }) },
+        {},
+      ])
+      const pending = requestFill(browser, origin)
+      await vi.advanceTimersByTimeAsync(61_000)
+      await expect(pending).resolves.toMatchObject({ ok: false, code: 'vault-locked' })
+      expect(requests.filter((request) => request.type === 'fill')).toHaveLength(1)
     } finally {
       vi.useRealTimers()
     }

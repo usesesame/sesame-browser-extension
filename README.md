@@ -45,6 +45,10 @@ Open the toolbar popup on a sign-in page and choose Fill, or press
 `Alt+Shift+L` on Windows and Linux or `Command+Shift+L` on Mac. Press
 `Alt+Shift+F` or `Command+Shift+I` to fill your saved identity instead.
 
+If Sesame is closed, choose **Open Sesame and fill login**. If it is locked,
+choose **Unlock and fill login**. Unlock within a minute, then check the site
+in Sesame and approve the fill. You can let the popup close.
+
 If you allow it once, a small Sesame button also appears under sign-in, sign-up
 and address fields when you click into them. It only fills after you click it,
 and it stays disabled while anything covers it. You can pause it for a site in

@@ -35,6 +35,7 @@ import type { Browser, NativePort } from '../platform/chrome'
 
 export const NATIVE_PROBE_BUDGET_MS = 7_500
 const DESKTOP_LAUNCH_WAIT_MS = 20_000
+const DESKTOP_UNLOCK_WAIT_MS = 60_000
 const DESKTOP_LAUNCH_POLL_MS = 1_000
 
 type LaunchOptions = {
@@ -185,27 +186,41 @@ function abortableSleep(milliseconds: number, signal?: AbortSignal): Promise<voi
 async function waitForDesktopAfterLaunch(
   browser: Browser,
   options: LaunchOptions,
-): Promise<'ready' | 'cancelled' | 'unavailable'> {
+  locked: boolean,
+): Promise<ConnectOnceFailure | undefined> {
   const sleep = options.sleep
     ? (milliseconds: number) => options.sleep!(milliseconds)
     : (milliseconds: number) => abortableSleep(milliseconds, options.signal)
-  const deadline = performance.now() + DESKTOP_LAUNCH_WAIT_MS
+  let deadline = performance.now() + (locked ? DESKTOP_UNLOCK_WAIT_MS : DESKTOP_LAUNCH_WAIT_MS)
   while (performance.now() < deadline) {
-    if (options.signal?.aborted) return 'cancelled'
+    if (options.signal?.aborted) return { ok: false, code: 'cancelled' }
     const remainingBeforeSleep = Math.floor(deadline - performance.now())
     if (remainingBeforeSleep <= 0) break
     await sleep(Math.min(DESKTOP_LAUNCH_POLL_MS, remainingBeforeSleep))
-    if (options.signal?.aborted) return 'cancelled'
+    if (options.signal?.aborted) return { ok: false, code: 'cancelled' }
     const remainingMs = Math.floor(deadline - performance.now())
     if (remainingMs <= 0) break
     const probe = await probeCapabilitiesOnce(browser, {
       timeoutMs: Math.min(NATIVE_PROBE_TIMEOUT_MS, remainingMs),
       signal: options.signal,
     })
-    if (options.signal?.aborted) return 'cancelled'
-    if (probe.ok && probe.response.capabilities?.desktopAvailable) return 'ready'
+    if (options.signal?.aborted) return { ok: false, code: 'cancelled' }
+    if (!probe.ok) {
+      if (TRANSIENT_PROBE_ERRORS.has(probe.code)) continue
+      return probe
+    }
+    const status = probe.response.capabilities
+    if (!status?.desktopAvailable) {
+      if (locked) return { ok: false, code: 'desktop-unavailable' }
+      continue
+    }
+    if (!status.locked) return
+    if (!locked) {
+      locked = true
+      deadline = performance.now() + DESKTOP_UNLOCK_WAIT_MS
+    }
   }
-  return 'unavailable'
+  return { ok: false, code: locked ? 'vault-locked' : 'desktop-unavailable' }
 }
 
 async function connectLaunchingDesktop(
@@ -216,13 +231,13 @@ async function connectLaunchingDesktop(
 ): Promise<ConnectOnceResult | ConnectOnceFailure> {
   const connection = { timeoutMs: options.timeoutMs ?? defaultTimeoutMs, signal: options.signal }
   const first = await send(connection)
-  if (first.ok || first.code !== 'desktop-unavailable' || options.signal?.aborted) return first
+  if (first.ok || options.signal?.aborted) return first
+  if (!first.retryAfterUnlock && first.code !== 'desktop-unavailable') return first
   const activated = await openDesktop(browser, { signal: options.signal })
   if (options.signal?.aborted) return { ok: false, code: 'cancelled' }
-  if (!activated.ok) return { ok: false, code: 'desktop-unavailable' }
-  const waited = await waitForDesktopAfterLaunch(browser, options)
-  if (waited === 'cancelled') return { ok: false, code: 'cancelled' }
-  if (waited !== 'ready') return { ok: false, code: 'desktop-unavailable' }
+  if (!activated.ok) return first
+  const failure = await waitForDesktopAfterLaunch(browser, options, first.retryAfterUnlock === true)
+  if (failure) return failure
   return send(connection)
 }
 
@@ -447,6 +462,7 @@ interface ConnectOnceResult {
 }
 
 interface ConnectOnceFailure {
+  retryAfterUnlock?: true
   ok: false
   code: string
   lookalike?: string
@@ -474,6 +490,8 @@ export function connectOnce(
       } catch { /* noop */ }
       if (response) {
         resolve({ ok: true, response })
+      } else if (port?.failure === 'vault-locked' && code === 'vault-locked') {
+        resolve({ ok: false, code, retryAfterUnlock: true })
       } else if (lookalike !== undefined) {
         resolve({ ok: false, code, lookalike })
       } else {

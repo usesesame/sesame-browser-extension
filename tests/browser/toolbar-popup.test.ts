@@ -414,6 +414,32 @@ describe('toolbar popup lifecycle', () => {
     }
   }, 40000)
 
+  it.each([
+    ['locked', 'Unlock and fill login'],
+    ['offline', 'Open Sesame and fill login'],
+  ] as const)('continues a %s fill after the popup closes and waits for approval', async (initial, label) => {
+    const page = await openFixture('/login')
+    await installDeferredNativeHost()
+    const desktop = await pairTestHost(worker, initial)
+    const popup = await openToolbarPopup()
+    try {
+      await waitForPopupButton(popup, label)
+      expect(await desktop.activations()).toBe(0)
+      await popup.click(label)
+      await expect.poll(desktop.activations).toBe(1)
+      await closePopupAndSettle(popup)
+      expect((await nativeCounts()).requests).toBe(0)
+      await desktop.unlock()
+      await expect.poll(async () => (await nativeCounts()).requests, { timeout: 10000 }).toBe(1)
+      expect(await fieldValue(page, 'password')).toBe('')
+      await approvePendingRequests()
+      await expect.poll(() => fieldValue(page, 'password')).toBe(approvedPassword)
+      expect(await desktop.activations()).toBe(1)
+    } finally {
+      await finish(page, popup)
+    }
+  }, 40000)
+
   it('fills when the desktop approves while the popup stays open', async () => {
     const { page, popup } = await startPopupFill('/login', 'Fill login')
     try {
