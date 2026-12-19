@@ -96,6 +96,15 @@ export async function dismissOnboarding(storage: StorageArea = chrome.storage.lo
   await storage.set({ [INLINE_SETTINGS_KEY]: { ...settings, onboardingDismissed: true } })
 }
 
+export async function activateInlineButton(): Promise<boolean> {
+  try {
+    const result = await chrome.runtime.sendMessage({ type: 'sesame:sync-inline-overlay' })
+    return result?.enabled === true && await chrome.permissions.contains({ origins: [GLOBAL_HTTPS_PATTERN] })
+  } catch {
+    return false
+  }
+}
+
 export async function grantedInlineOrigins(): Promise<string[]> {
   const permissions = await chrome.permissions.getAll()
   return (permissions.origins ?? []).filter(isSupportedPermissionPattern)

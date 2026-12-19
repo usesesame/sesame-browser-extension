@@ -46,7 +46,7 @@ export function createMissedResultNotice(action: ToolbarAction, defaultTitle: st
       return result
     },
     forget(tabId) {
-      results.delete(tabId)
+      if (results.delete(tabId)) void setNotice(tabId, '', defaultTitle)
     },
   }
 }

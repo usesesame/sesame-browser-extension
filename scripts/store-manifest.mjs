@@ -54,6 +54,23 @@ export function verifyStoreManifest(browser, manifest, version, identity) {
   return derived
 }
 
+export function chromiumDownloadEntries(entries, manifest) {
+  const { background, version } = manifest
+  if (background?.service_worker !== 'background.js') throw new Error('Expected background.js as the Chromium worker.')
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid Chromium download version.')
+  const filename = `background-${version}.js`
+  if (!entries.some(entry => entry.path === background.service_worker && entry.data.length)) {
+    throw new Error('Chromium download worker is missing.')
+  }
+  if (entries.some(entry => entry.path === filename)) throw new Error(`${filename} already exists.`)
+  const download = { ...manifest, background: { ...background, service_worker: filename } }
+  return entries.map(entry => {
+    if (entry.path === background.service_worker) return { ...entry, path: filename }
+    if (entry.path === 'manifest.json') return { ...entry, data: Buffer.from(JSON.stringify(download, null, 2)) }
+    return entry
+  })
+}
+
 export function verifyUploadManifest(browser, manifest) {
   if ('key' in manifest) {
     throw new Error(`${browser} package: the store refuses a packing key, so it must not be in the uploaded manifest.`)

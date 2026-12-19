@@ -18,7 +18,7 @@
     CHECKING_PRESENTATION, CONNECTION_RESPONSE_TIMEOUT_MS, DESKTOP_RELEASES_URL, presentConnection, type ConnectionPresentation,
   } from '../protocol/connection-presentation'
   import {
-    GLOBAL_HTTPS_PATTERN, inlinePermissionMode, loadInlineSettings, originPattern, setSitePaused,
+    activateInlineButton, GLOBAL_HTTPS_PATTERN, inlinePermissionMode, loadInlineSettings, originPattern, setSitePaused,
   } from '../permissions/inline-access'
   import Header from './components/Header.svelte'
   import StatusCard from './components/StatusCard.svelte'
@@ -186,7 +186,8 @@
     cardFields = []
     cardFeedback = ''
     codeKind = null
-    if (activeTabId !== null) {
+    const canReadResult = activeTabId !== null
+    if (canReadResult) {
       let surfaces: unknown
       try {
         surfaces = await withTimeout(chrome.runtime.sendMessage({ type: 'sesame:inspect-surfaces' }), PAGE_CHECK_TIMEOUT_MS)
@@ -208,6 +209,7 @@
       hasPasswordField: page.hasPasswordField,
       surfaceKind: page.kind,
     })
+    if (canReadResult) await loadLastFillResult()
   }
 
   function applyPageSurfaces(surfaces: unknown) {
@@ -234,9 +236,12 @@
         inlineFeedback = 'Website access was not granted.'
         return
       }
+      if (!await activateInlineButton()) {
+        inlineFeedback = 'Sesame could not start the login button. Try again.'
+        return
+      }
       inlineGlobalEnabled = true
       inlineLegacyAccess = false
-      await chrome.runtime.sendMessage({ type: 'sesame:sync-inline-overlay' })
       if (activeTabId !== null && activeOrigin && !inlineSitePaused) {
         await chrome.scripting.executeScript({ target: { tabId: activeTabId }, files: ['content-overlay.js'] })
       }
@@ -535,9 +540,14 @@
   }
 
   async function loadLastFillResult() {
-    if (activeTabId === null) return
     try {
       const response = await withTimeout(chrome.runtime.sendMessage({ type: 'sesame:last-fill-result' }), 4_000)
+      if (activeTabId === null) {
+        if (response?.state === 'missed' && response.result?.code === 'shortcut-blocked') {
+          fillFeedback = FILL_MESSAGES['shortcut-blocked']
+        }
+        return
+      }
       if (response?.state === 'missed') {
         fillFeedback = unavailableFillMessage(response.result)
         return
@@ -598,7 +608,6 @@
     refreshing = true
     fillFeedback = ''
     await Promise.allSettled([checkDesktop(), inspectPage()])
-    await loadLastFillResult()
     refreshing = false
   }
 

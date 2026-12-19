@@ -17,7 +17,7 @@ async function attach() {
   } catch {
     return
   }
-  api.sesameDetachInlineButton?.()
+  if (api.sesameDetachInlineButton) return
   api.sesameDetachInlineButton = api.sesameAttachInlineButton?.()
 }
 
