@@ -18,6 +18,7 @@ import { stubVisibilityObserver, trustedClick, visibilityObserver } from './rele
 import { captureShadow, giveInputsLayout } from './overlay-fixtures'
 
 interface PortScript {
+  failure?: 'vault-locked' | 'desktop-unavailable' | 'pairing-required'
   reply?: (request: Record<string, unknown>) => unknown
 }
 
@@ -33,12 +34,15 @@ function fakeBrowser(scripts: PortScript[]): { browser: Browser; requests: Recor
         index += 1
         browser.runtime.lastError = undefined
         const listeners: Array<(message: unknown) => void> = []
+        let disconnected = () => {}
         const port: NativePort = {
+          failure: script.failure,
           name: 'app.usesesame.browser',
           postMessage(message) {
             const req = message as Record<string, unknown>
             requests.push(req)
-            if (script.reply) {
+            if (script.failure) queueMicrotask(disconnected)
+            else if (script.reply) {
               queueMicrotask(() => {
                 listeners.forEach((listener) => listener(script.reply!(req)))
               })
@@ -46,7 +50,7 @@ function fakeBrowser(scripts: PortScript[]): { browser: Browser; requests: Recor
           },
           disconnect: () => {},
           onMessage: { addListener: (cb) => { listeners.push(cb) }, removeListener: () => {} },
-          onDisconnect: { addListener: () => {}, removeListener: () => {} },
+          onDisconnect: { addListener: (callback) => { disconnected = callback }, removeListener: () => {} },
         }
         return port
       },
@@ -332,6 +336,60 @@ describe('one-click auto-launch when the desktop is closed', () => {
       vi.useRealTimers()
     }
   })
+
+  it.each(['approved', 'relocked'])('waits after a declined foreground request and sends once when %s', async (mode) => {
+    const { browser, requests } = fakeBrowser([
+      { failure: 'vault-locked' },
+      { reply: (req) => ({ ...req, type: 'activated', opened: false }) },
+      { reply: (req) => ({ ...req, installed: true, desktopAvailable: true, locked: true }) },
+      { reply: (req) => ({ ...req, installed: true, desktopAvailable: true, locked: false }) },
+      { reply: (req) => mode === 'approved'
+        ? { version: req.version, requestId: req.requestId, type: 'fill', username: 'casey', password: 'fictional', matchKind: 'exact' }
+        : { version: req.version, requestId: req.requestId, type: 'fill-unavailable', reason: 'locked' } },
+    ])
+    const result = await requestFill(browser, origin, { sleep: async () => {} })
+    expect(result).toEqual(mode === 'approved'
+      ? { ok: true, credential: { username: 'casey', password: 'fictional' }, matchKind: 'exact' }
+      : { ok: false, code: 'vault-locked' })
+    expect(requests.map((req) => req.type)).toEqual(['fill', 'activate', 'capabilities', 'capabilities', 'fill'])
+    expect(requests[4]?.requestId).not.toBe(requests[0]?.requestId)
+  })
+
+  it.each(['offline', 'stale', 'malformed'])('stops after a declined activation when %s', async (mode) => {
+    const failure = mode === 'offline' ? 'desktop-unavailable' : 'vault-locked'
+    const { browser, requests } = fakeBrowser([
+      { failure },
+      { reply: (req) => ({
+        ...req, type: 'activated', opened: false,
+        requestId: mode === 'stale' ? 'unrelated' : req.requestId,
+        ...(mode === 'malformed' ? { extra: true } : {}),
+      }) },
+      { failure: 'pairing-required' },
+    ])
+    await expect(requestFill(browser, origin, { sleep: async () => {} }))
+      .resolves.toMatchObject({ ok: false, code: failure })
+    expect(requests.map((req) => req.type)).toEqual(['fill', 'activate'])
+  })
+
+  it.each(['cancelled', 'pairing-required', 'desktop-unavailable'] as const)(
+    'stops waiting after a declined foreground request when %s', async (reason) => {
+      const controller = new AbortController()
+      const { browser, requests } = fakeBrowser([
+        { failure: 'vault-locked' },
+        { reply: (req) => ({ ...req, type: 'activated', opened: false }) },
+        reason === 'pairing-required' ? { failure: reason } :
+          { reply: (req) => ({ ...req, installed: true, desktopAvailable: false }) },
+      ])
+      const result = await requestFill(browser, origin, {
+        signal: controller.signal,
+        sleep: async () => { if (reason === 'cancelled') controller.abort() },
+      })
+      expect(result).toEqual({ ok: false, code: reason })
+      expect(requests.map((req) => req.type)).toEqual(
+        reason === 'cancelled' ? ['fill', 'activate'] : ['fill', 'activate', 'capabilities'],
+      )
+    },
+  )
 
   it('cancels during unlock without sending the operation again', async () => {
     const controller = new AbortController()

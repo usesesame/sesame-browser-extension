@@ -29,6 +29,10 @@ export function desktopStateFromResponse(response: unknown): DesktopState {
   return { status: 'blocked', code }
 }
 
+export function needsPairing(desktop: DesktopState): boolean {
+  return desktop.status === 'blocked' && desktop.code === 'pairing-required'
+}
+
 export function onboardingView(permission: PermissionState, desktop: DesktopState): OnboardingView {
   const permissionGranted = permission === 'granted'
   if (desktop.status === 'checking') {
@@ -54,7 +58,7 @@ export function onboardingView(permission: PermissionState, desktop: DesktopStat
   if (desktop.status === 'ready') {
     return {
       headline: 'Sesame is connected',
-      lead: 'One step is left.',
+      lead: 'Choose whether to show Sesame on websites.',
       ready: false,
       connection: null,
       showPermissionStep: true,
@@ -91,10 +95,10 @@ export function setupSteps(permission: PermissionState, desktop: DesktopState): 
       state: connected ? 'done' : 'current',
     },
     {
-      title: 'Allow website access',
+      title: 'Show the login button',
       detail: allowed || !connected
         ? ''
-        : 'Show Sesame on all HTTPS sites. If you skip this, the popup and the keyboard shortcuts still work.',
+        : 'Allow access to all HTTPS sites to see Fill with Sesame beside login fields. If you skip this, the popup and the keyboard shortcuts still work.',
       state: allowed ? 'done' : connected ? 'current' : 'waiting',
     },
   ]
@@ -103,6 +107,7 @@ export function setupSteps(permission: PermissionState, desktop: DesktopState): 
 function desktopStepDetail(desktop: DesktopState): string {
   if (desktop.status === 'checking') return 'Looking for the desktop app.'
   if (desktop.status === 'ready') return ''
+  if (needsPairing(desktop)) return 'Unlock Sesame on this computer. For a new profile, go to Settings, choose Browser, then Pair browser.'
   const connection = presentConnection(desktop.code)
   return connection.action === 'install' ? `Download and install Sesame, then open it once. ${SANDBOXED_BROWSER_NOTE}` : connection.message || connection.title
 }

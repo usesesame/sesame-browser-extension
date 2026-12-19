@@ -160,3 +160,31 @@ test('sync updates all package versions without changing permissions or dependen
   writeFileSync(lock, JSON.stringify(data))
   assert.throws(() => run('check'), /package-lock.json/)
 })
+
+test('the Chromium download gives each release its own worker without changing the store files', async () => {
+  const { chromiumDownloadEntries } = await import('./store-manifest.mjs')
+  const manifest = JSON.parse(read('manifests', 'chrome.json'))
+  const entries = [
+    { path: 'background.js', data: Buffer.from('worker') },
+    { path: 'manifest.json', data: Buffer.from(JSON.stringify(manifest)) },
+  ]
+  for (const version of ['1.2.3', '1.2.4']) {
+    const files = chromiumDownloadEntries(entries, { ...manifest, version })
+    const background = { ...manifest.background, service_worker: `background-${version}.js` }
+    assert.deepEqual(files[0], { path: background.service_worker, data: Buffer.from('worker') })
+    assert.deepEqual(JSON.parse(files[1].data), { ...manifest, version, background })
+    assert.equal(entries[0].path, 'background.js')
+    assert.deepEqual(JSON.parse(entries[1].data), manifest)
+  }
+})
+
+test('the Chromium download rejects a missing, redirected or conflicting worker', async () => {
+  const { chromiumDownloadEntries } = await import('./store-manifest.mjs')
+  const manifest = JSON.parse(read('manifests', 'chrome.json'))
+  const worker = { path: 'background.js', data: Buffer.from('worker') }
+  assert.throws(() => chromiumDownloadEntries([], manifest), /missing/)
+  assert.throws(() => chromiumDownloadEntries([worker], { ...manifest, background: { service_worker: 'popup.js' } }), /background.js/)
+  assert.throws(() => chromiumDownloadEntries([worker], { ...manifest, version: '../bad' }), /version/)
+  const conflict = { ...worker, path: `background-${manifest.version}.js` }
+  assert.throws(() => chromiumDownloadEntries([worker, conflict], manifest), /already exists/)
+})

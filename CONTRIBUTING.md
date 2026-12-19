@@ -95,6 +95,12 @@ this extension.
 
 ## Releasing to the stores
 
+The Chromium download includes the version in the background script filename.
+Chrome can show a new version while running the previous script when someone
+replaces an unpacked folder. Test an upgrade in the same profile before
+choosing Reload. Lock Sesame, request a fill, then unlock and check that the
+desktop asks for approval on the original site.
+
 1. Set the version in `package.json` and run `npm run version:sync` to update
    the lockfile and all three browser manifests.
 2. Open a pull request. `npm run ci` must pass.

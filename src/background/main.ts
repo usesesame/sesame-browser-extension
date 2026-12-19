@@ -64,8 +64,11 @@ async function fillCardWhenEnabled() {
     : { ok: false as const, code: 'card-suggestions-disabled' }
 }
 
-const ensureContentScriptRegistered = createInlineRegistrationSync(() =>
-  syncInlineContentScript({ permissions: chrome.permissions, scripting: chrome.scripting }))
+const ensureContentScriptRegistered = createInlineRegistrationSync(async () => {
+  const registration = await syncInlineContentScript({ permissions: chrome.permissions, scripting: chrome.scripting })
+  if (registration.installed) void reconcileOpenTabs().catch(() => undefined)
+  return registration
+})
 
 const handleFillContextMenuClick = createContextMenuFillHandler({
   queryActiveTab: async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0],
@@ -73,10 +76,6 @@ const handleFillContextMenuClick = createContextMenuFillHandler({
   toPublicResult: publicFillResult,
   showStatus: (tabId, result) => presentFillStatus(tabId, result),
 })
-
-async function refreshInlineRegistration() {
-  await ensureContentScriptRegistered()
-}
 
 async function reconcileOpenTabs(onlyOrigins?: readonly string[]) {
   if (onlyOrigins?.length === 0) return
@@ -94,8 +93,9 @@ async function reconcileOpenTabs(onlyOrigins?: readonly string[]) {
 }
 
 async function syncInlineAccess() {
-  await refreshInlineRegistration()
-  await reconcileOpenTabs()
+  const enabled = await ensureContentScriptRegistered(true)
+  if (enabled) await reconcileOpenTabs()
+  return enabled
 }
 
 chrome.permissions.onAdded.addListener(() => { void syncInlineAccess() })
@@ -120,11 +120,11 @@ chrome.runtime.onStartup.addListener(() => {
   void syncInlineAccess()
   void ensureFillContextMenu(chrome.contextMenus)
 })
-chrome.commands.onCommand.addListener((command) => {
-  void handleExtensionCommand(command, coordinator)
+chrome.commands.onCommand.addListener((command, tab) => {
+  void handleExtensionCommand(command, coordinator, tab, missedResults, (id) => chrome.tabs.get(id))
 })
 chrome.contextMenus.onClicked.addListener((info, tab) => { void handleFillContextMenuClick(info, tab) })
-void refreshInlineRegistration()
+void ensureContentScriptRegistered()
 void ensureFillContextMenu(chrome.contextMenus)
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
@@ -469,7 +469,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message?.type === 'sesame:sync-inline-overlay') {
     syncInlineAccess()
-      .then(() => sendResponse({ enabled: true }))
+      .then(enabled => sendResponse({ enabled }))
       .catch(() => sendResponse({ enabled: false, origins: [], error: 'registration-failed' }))
     return true
   }

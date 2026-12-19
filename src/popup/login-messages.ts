@@ -28,6 +28,7 @@ export const FILL_MESSAGES: Readonly<Record<string, string>> = {
   'not-password-change-form': 'This is not a password change form.',
   'password-change-fill-failed': 'Sesame could not create a new password for this form.',
   'protocol-mismatch': 'Update Sesame to fill this login.',
+  'shortcut-blocked': 'The shortcut could not access this page. Open the login in a new tab and try again.',
   'signup-or-password-change': 'This is not a sign-in form.',
 }
 

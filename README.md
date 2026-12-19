@@ -17,16 +17,18 @@ same source, but it is not a supported release yet.
 
 ## Install
 
-Most people should install Sesame from the
-[Chrome Web Store](https://chromewebstore.google.com/detail/sesame/aodkkjabifjcbppgccgjidcmaiamddla).
-Edge can install it from there too.
+Use the [0.5.3 pre-release](https://github.com/usesesame/sesame-browser-extension/releases/tag/v0.5.3)
+with [Sesame desktop 0.8.1](https://github.com/usesesame/sesame-desktop/releases/tag/v0.8.1).
+If the [Chrome Web Store](https://chromewebstore.google.com/detail/sesame/aodkkjabifjcbppgccgjidcmaiamddla)
+lists 0.5.3, you can install it there for automatic updates.
 
-You can also download `sesame-extension-<version>-chromium.zip` from
-[Releases](https://github.com/usesesame/sesame-browser-extension/releases).
-Unzip it, open the extensions page in Chrome, Edge or Chromium, turn on
-developer mode and choose Load unpacked. This copy connects to the desktop app
-like the store version, but the browser won't update it, so install each new
-release by hand.
+For a manual install, download `sesame-extension-0.5.3-chromium.zip` from the
+release and unzip it into a folder you can keep. Open the extensions page in
+your browser, turn on Developer mode and choose Load unpacked. Select that folder.
+
+To update a manual install, close the browser, replace the files in the same
+folder and reopen the same profile. On the extensions page, choose **Reload**
+next to Sesame. Do this even if the new version number already appears.
 
 ## Pair this browser
 
@@ -41,7 +43,7 @@ disconnect all and pair again.
 
 ## Using it
 
-Open the toolbar popup on a sign-in page and choose Fill, or press
+Open the toolbar popup on a sign-in page and choose Fill login, or press
 `Alt+Shift+L` on Windows and Linux or `Command+Shift+L` on Mac. Press
 `Alt+Shift+F` or `Command+Shift+I` to fill your saved identity instead.
 
@@ -49,10 +51,10 @@ If Sesame is closed, choose **Open Sesame and fill login**. If it is locked,
 choose **Unlock and fill login**. Unlock within a minute, then check the site
 in Sesame and approve the fill. You can let the popup close.
 
-If you allow it once, a small Sesame button also appears under sign-in, sign-up
-and address fields when you click into them. It only fills after you click it,
-and it stays disabled while anything covers it. You can pause it for a site in
-Options or remove the permission to turn it off.
+To see **Fill with Sesame** beside a login field, open extension Options and
+turn on **Show Sesame on websites**. Allow access to all HTTPS sites when
+the browser asks. You can pause it for a site in the toolbar popup or turn it
+off in Options. The toolbar and keyboard shortcuts work without this access.
 
 ## Development
 

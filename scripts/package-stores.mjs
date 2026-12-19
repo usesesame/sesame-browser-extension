@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, posix, relative, resolve } from 'node:path'
 import { createZip, readZip } from './deterministic-zip.mjs'
-import { verifyStoreManifest, verifyUploadManifest } from './store-manifest.mjs'
+import { chromiumDownloadEntries, verifyStoreManifest, verifyUploadManifest } from './store-manifest.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const output = resolve(root, process.argv[2] ?? 'store-packages')
@@ -53,7 +53,7 @@ for (const browser of browsers) {
   const builtManifest = JSON.parse(manifestEntry.data.toString('utf8'))
   const extensionId = verifyStoreManifest(browser, builtManifest, version, identity)
   if (browser === 'chrome') {
-    downloadEntries = entries.map((entry) => ({ ...entry }))
+    downloadEntries = chromiumDownloadEntries(entries, builtManifest)
     downloadId = extensionId
   }
   if (browser !== 'firefox') {

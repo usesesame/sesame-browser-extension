@@ -55,6 +55,16 @@ describe('a fill result the page could not show', () => {
     await expect(notice.take(9)).resolves.toEqual({ state: 'unavailable', code: 'approval-declined' })
   })
 
+  it('removes the visible warning when a retry succeeds or the page changes', async () => {
+    const action = fakeAction()
+    const notice = createMissedResultNotice(action, 'Sesame')
+    await notice.hold(7, { state: 'unavailable', code: 'shortcut-blocked' })
+    notice.forget(7)
+    await Promise.resolve()
+    expect(action.setBadgeText).toHaveBeenLastCalledWith({ tabId: 7, text: '' })
+    expect(action.setTitle).toHaveBeenLastCalledWith({ tabId: 7, title: 'Sesame' })
+  })
+
   it('clears a badge left from before a worker restart when the popup opens', async () => {
     const action = fakeAction()
     const notice = createMissedResultNotice(action, 'Sesame')

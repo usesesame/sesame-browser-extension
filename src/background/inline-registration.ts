@@ -1,6 +1,4 @@
-export const INLINE_CONTENT_SCRIPT_ID = 'sesame-inline-button'
-
-import { GLOBAL_HTTPS_PATTERN } from '../permissions/inline-access'
+import { GLOBAL_HTTPS_PATTERN, INLINE_CONTENT_SCRIPT_ID } from '../permissions/inline-access'
 
 interface PermissionApi {
   getAll(): Promise<{ origins?: string[] }>
@@ -48,7 +46,7 @@ export function normalizeGrantedOrigins(origins?: string[]): string[] {
 export async function syncInlineContentScript(options: {
   permissions: PermissionApi
   scripting: ScriptingApi
-}): Promise<{ enabled: boolean; origins: string[] }> {
+}): Promise<{ enabled: boolean; origins: string[]; installed?: boolean }> {
   const granted = normalizeGrantedOrigins((await options.permissions.getAll()).origins)
   const registered = await options.scripting.getRegisteredContentScripts({ ids: [INLINE_CONTENT_SCRIPT_ID] })
   const current = registered[0]
@@ -74,7 +72,7 @@ export async function syncInlineContentScript(options: {
     allFrames: false,
     persistAcrossSessions: true,
   }])
-  return { enabled: true, origins: granted }
+  return { enabled: true, origins: granted, installed: true }
 }
 
 function sameStrings(left: string[], right: string[]): boolean {
@@ -83,22 +81,38 @@ function sameStrings(left: string[], right: string[]): boolean {
 
 export function createInlineRegistrationSync(
   sync: () => Promise<{ enabled: boolean; origins: string[] }>,
-): () => Promise<boolean> {
+): (refresh?: boolean) => Promise<boolean> {
   let inFlight: Promise<boolean> | undefined
-  return function ensureRegistered(): Promise<boolean> {
-    if (inFlight) return inFlight
-    inFlight = (async () => {
-      try {
-        return (await sync()).enabled
-      } catch {
+  let refreshPending = false
+
+  async function attemptRegistration() {
+    try {
+      return (await sync()).enabled
+    } catch {
+      return false
+    }
+  }
+
+  async function synchronize() {
+    try {
+      let enabled: boolean
+      do {
+        refreshPending = false
         try {
-          return (await sync()).enabled
+          enabled = (await sync()).enabled
         } catch {
-          return false
+          enabled = await attemptRegistration()
         }
-      }
-    })()
-    inFlight.finally(() => { inFlight = undefined })
+      } while (refreshPending)
+      return enabled
+    } finally {
+      inFlight = undefined
+    }
+  }
+
+  return function ensureRegistered(refresh = false) {
+    if (inFlight && refresh) refreshPending = true
+    inFlight ??= synchronize()
     return inFlight
   }
 }

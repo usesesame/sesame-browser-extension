@@ -18,7 +18,7 @@
     CHECKING_PRESENTATION, CONNECTION_RESPONSE_TIMEOUT_MS, DESKTOP_RELEASES_URL, presentConnection, type ConnectionPresentation,
   } from '../protocol/connection-presentation'
   import {
-    GLOBAL_HTTPS_PATTERN, inlinePermissionMode, loadInlineSettings, originPattern, setSitePaused,
+    activateInlineButton, inlineButtonRegistered, GLOBAL_HTTPS_PATTERN, inlinePermissionMode, loadInlineSettings, originPattern, setSitePaused,
   } from '../permissions/inline-access'
   import Header from './components/Header.svelte'
   import StatusCard from './components/StatusCard.svelte'
@@ -52,6 +52,8 @@
   let activeTabId: number | null = null
   let activeOrigin = ''
   let inlineGlobalEnabled = false
+  let inlineActivationFailed = false
+  let inlineRevision = 0
   let inlineLegacyAccess = false
   let inlineSitePaused = false
   let inlineWorking = false
@@ -154,6 +156,7 @@
   }
 
   async function inspectPage() {
+    const revision = ++inlineRevision
     page = { kind: 'checking', code: 'checking', hostname: '', hasUsernameField: false, hasPasswordField: false }
     inlineFeedback = ''
     try {
@@ -176,17 +179,26 @@
         loadInlineSettings(),
       ])
       const permissionMode = inlinePermissionMode(permissions.origins)
-      inlineGlobalEnabled = permissionMode === 'global'
-      inlineLegacyAccess = permissionMode === 'legacy-sites'
-      inlineSitePaused = activeOrigin ? settings.pausedOrigins.includes(activeOrigin) : false
+      const registered = permissionMode === 'global' && await inlineButtonRegistered()
+      if (revision === inlineRevision) {
+        inlineGlobalEnabled = registered
+        inlineActivationFailed = permissionMode === 'global' && !registered
+        inlineLegacyAccess = permissionMode === 'legacy-sites'
+        inlineSitePaused = activeOrigin ? settings.pausedOrigins.includes(activeOrigin) : false
+      }
     } catch {
-      inlineSitePaused = false
+      if (revision === inlineRevision) {
+        inlineGlobalEnabled = false
+        inlineActivationFailed = false
+        inlineSitePaused = false
+      }
     }
     identityFields = []
     cardFields = []
     cardFeedback = ''
     codeKind = null
-    if (activeTabId !== null) {
+    const canReadResult = activeTabId !== null
+    if (canReadResult) {
       let surfaces: unknown
       try {
         surfaces = await withTimeout(chrome.runtime.sendMessage({ type: 'sesame:inspect-surfaces' }), PAGE_CHECK_TIMEOUT_MS)
@@ -208,6 +220,7 @@
       hasPasswordField: page.hasPasswordField,
       surfaceKind: page.kind,
     })
+    if (canReadResult) await loadLastFillResult()
   }
 
   function applyPageSurfaces(surfaces: unknown) {
@@ -227,16 +240,20 @@
   async function enableInlineEverywhere() {
     if (inlineWorking) return
     inlineWorking = true
+    inlineRevision++
     inlineFeedback = ''
     try {
-      const granted = await chrome.permissions.request({ origins: [GLOBAL_HTTPS_PATTERN] })
+      const granted = inlineActivationFailed || await chrome.permissions.request({ origins: [GLOBAL_HTTPS_PATTERN] })
       if (!granted) {
         inlineFeedback = 'Website access was not granted.'
         return
       }
-      inlineGlobalEnabled = true
+      const activation = await activateInlineButton()
+      inlineActivationFailed = activation === 'retry'
+      inlineGlobalEnabled = activation === 'active'
+      if (activation === 'no-access') inlineFeedback = 'Check website access and try again.'
+      if (!inlineGlobalEnabled) return
       inlineLegacyAccess = false
-      await chrome.runtime.sendMessage({ type: 'sesame:sync-inline-overlay' })
       if (activeTabId !== null && activeOrigin && !inlineSitePaused) {
         await chrome.scripting.executeScript({ target: { tabId: activeTabId }, files: ['content-overlay.js'] })
       }
@@ -250,6 +267,7 @@
   async function toggleSitePause() {
     if (!inlineGlobalEnabled || !activeOrigin || activeTabId === null || inlineWorking) return
     inlineWorking = true
+    inlineRevision++
     inlineFeedback = ''
     try {
       inlineSitePaused = !inlineSitePaused
@@ -535,9 +553,14 @@
   }
 
   async function loadLastFillResult() {
-    if (activeTabId === null) return
     try {
       const response = await withTimeout(chrome.runtime.sendMessage({ type: 'sesame:last-fill-result' }), 4_000)
+      if (activeTabId === null) {
+        if (response?.state === 'missed' && response.result?.code === 'shortcut-blocked') {
+          fillFeedback = FILL_MESSAGES['shortcut-blocked']
+        }
+        return
+      }
       if (response?.state === 'missed') {
         fillFeedback = unavailableFillMessage(response.result)
         return
@@ -594,11 +617,10 @@
   }
 
   async function refreshAll() {
-    if (refreshing) return
+    if (refreshing || inlineWorking) return
     refreshing = true
     fillFeedback = ''
     await Promise.allSettled([checkDesktop(), inspectPage()])
-    await loadLastFillResult()
     refreshing = false
   }
 
@@ -656,7 +678,7 @@
 </script>
 
 <main>
-  <Header {subtitle} connected={phase.name === 'ready'} {refreshing} onRefresh={refreshAll} onOpenSettings={openSettings} />
+  <Header {subtitle} connected={phase.name === 'ready'} refreshing={refreshing || inlineWorking} onRefresh={refreshAll} onOpenSettings={openSettings} />
 
   {#if phase.name === 'unavailable'}
     <StatusCard title={phase.title} message={phase.message} />
@@ -709,7 +731,7 @@
     {:else if connection.action === 'reload'}
       <FillButton onClick={reloadExtension} label={connection.actionLabel} secondary={primaryAction !== 'connection'} />
     {:else if connection.action === 'retry'}
-      <FillButton onClick={refreshAll} disabled={refreshing} loading={refreshing} loadingLabel="Checking…" label={connection.actionLabel} secondary={primaryAction !== 'connection'} />
+      <FillButton onClick={refreshAll} disabled={refreshing || inlineWorking} loading={refreshing} loadingLabel="Checking…" label={connection.actionLabel} secondary={primaryAction !== 'connection'} />
     {/if}
   {:else if pageFillable}
     <FillButton onClick={fill} disabled={!desktopFillAvailable} loading={fillWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, page.kind === 'username' ? 'Fill username' : 'Fill login')} secondary={primaryAction !== 'login'} />
@@ -735,9 +757,9 @@
     {#if !inlineGlobalEnabled}
       <div>
         <strong>Show Sesame on login fields</strong>
-        <p>{inlineLegacyAccess ? 'Expand access to all HTTPS sites.' : 'This allows access to all HTTPS sites.'}</p>
+        <p>{inlineActivationFailed ? 'Sesame could not start the login button.' : inlineLegacyAccess ? 'Expand access to all HTTPS sites.' : 'This allows access to all HTTPS sites.'}</p>
       </div>
-      <button type="button" disabled={inlineWorking} on:click={enableInlineEverywhere}>{inlineWorking ? 'Enabling…' : 'Enable'}</button>
+      <button type="button" disabled={inlineWorking} on:click={enableInlineEverywhere}>{inlineWorking ? 'Enabling…' : inlineActivationFailed ? 'Try again' : 'Enable'}</button>
     {:else}
       <strong role="status">{inlineSitePaused ? 'Paused on this site' : 'Available on login fields'}</strong>
       {#if activeOrigin}

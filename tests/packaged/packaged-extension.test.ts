@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -55,6 +55,19 @@ async function openExtensionPage(name: string): Promise<{ page: Page; errors: st
   return { page, errors }
 }
 
+function launchProfile(profile: string, directory: string) {
+  return chromium.launchPersistentContext(profile, {
+    executablePath: findChromiumExecutable(),
+    args: [
+      '--headless=new',
+      '--no-sandbox',
+      '--disable-dev-shm-usage',
+      `--disable-extensions-except=${directory}`,
+      `--load-extension=${directory}`,
+    ],
+  })
+}
+
 beforeAll(async () => {
   const version = readJson<{ version: string }>(join(root, 'package.json')).version
   const filename = `sesame-extension-${version}-chromium.zip`
@@ -78,16 +91,7 @@ beforeAll(async () => {
   execFileSync('unzip', ['-q', zipPath, '-d', unpackedDirectory])
   zipManifestText = execFileSync('unzip', ['-p', zipPath, 'manifest.json'], { encoding: 'utf8' })
 
-  context = await chromium.launchPersistentContext(join(temporaryRoot, 'profile'), {
-    executablePath: findChromiumExecutable(),
-    args: [
-      '--headless=new',
-      '--no-sandbox',
-      '--disable-dev-shm-usage',
-      `--disable-extensions-except=${unpackedDirectory}`,
-      `--load-extension=${unpackedDirectory}`,
-    ],
-  })
+  context = await launchProfile(join(temporaryRoot, 'profile'), unpackedDirectory)
   context.on('console', (message) => {
     if (message.type() === 'error') consoleErrors.push(describeMessage('context', message.text()))
   })
@@ -124,17 +128,56 @@ describe('the Chromium package that ships', () => {
       sha256: createHash('sha256').update(readFileSync(zip)).digest('hex'),
     })
     const source = browser === 'chromium' ? 'chrome' : browser
-    const expected = readJson<Record<string, unknown>>(join(root, 'manifests', `${source}.json`))
+    const expected = readJson<chrome.runtime.ManifestV3>(join(root, 'manifests', `${source}.json`))
     if (browser === 'chrome' || browser === 'edge') delete expected.key
+    if (browser === 'chromium') {
+      expected.background = { ...expected.background, service_worker: `background-${version}.js` }
+      const store = join(packagesDirectory, `sesame-extension-${version}-chrome.zip`)
+      const storeWorker = execFileSync('unzip', ['-p', store, 'background.js'])
+      expect(readFileSync(join(unpackedDirectory, `background-${version}.js`)).equals(storeWorker)).toBe(true)
+      expect(existsSync(join(unpackedDirectory, 'background.js'))).toBe(false)
+    }
     const manifest = JSON.parse(execFileSync('unzip', ['-p', zip, 'manifest.json'], { encoding: 'utf8' }))
     expect(manifest).toEqual(expected)
     expect(manifest.version).toBe(version)
   })
 
   it('starts the service worker from the unzipped package', () => {
-    expect(worker.url()).toBe(`chrome-extension://${extensionId}/background.js`)
+    const { version } = readJson<{ version: string }>(join(root, 'package.json'))
+    expect(worker.url()).toBe(`chrome-extension://${extensionId}/background-${version}.js`)
     expect(extensionId).toBe(expectedExtensionId)
   })
+
+  it.each(['background.js', 'background-0.0.1.js'])('replaces %s when the same profile reopens the updated folder', async (previous) => {
+    const directory = join(temporaryRoot, 'upgrade-' + previous)
+    const profile = join(temporaryRoot, 'profile-' + previous)
+    const { key, name, version } = JSON.parse(zipManifestText)
+    mkdirSync(directory)
+    writeFileSync(join(directory, 'manifest.json'), JSON.stringify({
+      manifest_version: 3, name, key, version: '0.0.1',
+      background: { type: 'module', service_worker: previous },
+    }))
+    writeFileSync(join(directory, previous), 'globalThis.previousWorker = true; chrome.runtime.onStartup.addListener(() => {})')
+
+    async function inspectWorker() {
+      const session = await launchProfile(profile, directory)
+      try {
+        const active = session.serviceWorkers()[0] ?? await session.waitForEvent('serviceworker', { timeout: 15000 })
+        return await active.evaluate(() => ({
+          id: chrome.runtime.id,
+          version: chrome.runtime.getManifest().version,
+          previous: 'previousWorker' in globalThis,
+        }))
+      } finally {
+        await session.close()
+      }
+    }
+
+    expect(await inspectWorker()).toEqual({ id: expectedExtensionId, version: '0.0.1', previous: true })
+    rmSync(directory, { recursive: true })
+    execFileSync('unzip', ['-q', join(packagesDirectory, `sesame-extension-${version}-chromium.zip`), '-d', directory])
+    expect(await inspectWorker()).toEqual({ id: expectedExtensionId, version, previous: false })
+  }, 60000)
 
   it('loads the manifest that is in the zip, without the test key or extra host permissions', async () => {
     const zipManifest = JSON.parse(zipManifestText) as Record<string, unknown>

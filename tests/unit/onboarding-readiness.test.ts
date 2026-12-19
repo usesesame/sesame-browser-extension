@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { desktopStateFromResponse, onboardingView, setupSteps } from '../../src/onboarding/readiness'
+import { desktopStateFromResponse, needsPairing, onboardingView, setupSteps } from '../../src/onboarding/readiness'
 
 describe('onboarding readiness', () => {
+  it('only offers pairing for an unpaired response and keeps the desktop unlock path', () => {
+    const diagnostic = { code: 'pairing-required' }
+    const desktop = desktopStateFromResponse({ state: 'unavailable', diagnostic })
+    expect(needsPairing(desktop)).toBe(true)
+    expect(setupSteps('not-granted', desktop)[0].detail).toContain('Settings, choose Browser, then Pair browser')
+    for (const state of ['desktop-locked', 'desktop-offline', 'ready']) {
+      expect(needsPairing(desktopStateFromResponse({ state, diagnostic }))).toBe(false)
+    }
+    expect(needsPairing(desktopStateFromResponse(undefined))).toBe(false)
+    expect(needsPairing({ status: 'checking' })).toBe(false)
+  })
+
   it('stays not ready when website access is granted without a desktop connection', () => {
     const view = onboardingView('granted', { status: 'blocked', code: 'host-not-found' })
     expect(view.ready).toBe(false)
