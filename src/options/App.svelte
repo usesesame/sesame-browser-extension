@@ -220,10 +220,12 @@
         accessMessage = 'Website access was not granted.'
         return
       }
-      enabled = true
       if (legacyAccess) await removeLegacySitePermissions().catch(() => false)
       legacyAccess = false
-      activationFailed = !(await activateInlineButton())
+      const activation = await activateInlineButton()
+      enabled = activation !== 'no-access'
+      activationFailed = activation === 'retry'
+      if (!enabled) accessMessage = 'Check website access and try again.'
       if (activationFailed) accessMessage = 'Sesame could not start the login button.'
     } catch {
       accessMessage = 'Could not change website access.'

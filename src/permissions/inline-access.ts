@@ -107,13 +107,17 @@ export async function inlineButtonRegistered(): Promise<boolean> {
   }
 }
 
-export async function activateInlineButton(): Promise<boolean> {
+export async function activateInlineButton(): Promise<'active' | 'retry' | 'no-access'> {
+  let enabled = false
   try {
     const result = await chrome.runtime.sendMessage({ type: 'sesame:sync-inline-overlay' })
-    return result?.enabled === true && await chrome.permissions.contains({ origins: [GLOBAL_HTTPS_PATTERN] })
+    enabled = result?.enabled === true
   } catch {
-    return false
+    enabled = false
   }
+  const granted = await chrome.permissions.contains({ origins: [GLOBAL_HTTPS_PATTERN] }).catch(() => false)
+  if (!granted) return 'no-access'
+  return enabled ? 'active' : 'retry'
 }
 
 export async function grantedInlineOrigins(): Promise<string[]> {

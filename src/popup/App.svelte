@@ -248,12 +248,11 @@
         inlineFeedback = 'Website access was not granted.'
         return
       }
-      if (!await activateInlineButton()) {
-        inlineActivationFailed = true
-        return
-      }
-      inlineActivationFailed = false
-      inlineGlobalEnabled = true
+      const activation = await activateInlineButton()
+      inlineActivationFailed = activation === 'retry'
+      inlineGlobalEnabled = activation === 'active'
+      if (activation === 'no-access') inlineFeedback = 'Check website access and try again.'
+      if (!inlineGlobalEnabled) return
       inlineLegacyAccess = false
       if (activeTabId !== null && activeOrigin && !inlineSitePaused) {
         await chrome.scripting.executeScript({ target: { tabId: activeTabId }, files: ['content-overlay.js'] })
@@ -268,6 +267,7 @@
   async function toggleSitePause() {
     if (!inlineGlobalEnabled || !activeOrigin || activeTabId === null || inlineWorking) return
     inlineWorking = true
+    inlineRevision++
     inlineFeedback = ''
     try {
       inlineSitePaused = !inlineSitePaused
@@ -617,7 +617,7 @@
   }
 
   async function refreshAll() {
-    if (refreshing) return
+    if (refreshing || inlineWorking) return
     refreshing = true
     fillFeedback = ''
     await Promise.allSettled([checkDesktop(), inspectPage()])
@@ -678,7 +678,7 @@
 </script>
 
 <main>
-  <Header {subtitle} connected={phase.name === 'ready'} {refreshing} onRefresh={refreshAll} onOpenSettings={openSettings} />
+  <Header {subtitle} connected={phase.name === 'ready'} refreshing={refreshing || inlineWorking} onRefresh={refreshAll} onOpenSettings={openSettings} />
 
   {#if phase.name === 'unavailable'}
     <StatusCard title={phase.title} message={phase.message} />
@@ -731,7 +731,7 @@
     {:else if connection.action === 'reload'}
       <FillButton onClick={reloadExtension} label={connection.actionLabel} secondary={primaryAction !== 'connection'} />
     {:else if connection.action === 'retry'}
-      <FillButton onClick={refreshAll} disabled={refreshing} loading={refreshing} loadingLabel="Checking…" label={connection.actionLabel} secondary={primaryAction !== 'connection'} />
+      <FillButton onClick={refreshAll} disabled={refreshing || inlineWorking} loading={refreshing} loadingLabel="Checking…" label={connection.actionLabel} secondary={primaryAction !== 'connection'} />
     {/if}
   {:else if pageFillable}
     <FillButton onClick={fill} disabled={!desktopFillAvailable} loading={fillWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, page.kind === 'username' ? 'Fill username' : 'Fill login')} secondary={primaryAction !== 'login'} />

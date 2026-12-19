@@ -123,8 +123,10 @@
         status = 'Website access was not granted.'
         return
       }
-      activationFailed = !(await activateInlineButton())
-      permission = activationFailed ? 'not-granted' : 'granted'
+      const activation = await activateInlineButton()
+      activationFailed = activation === 'retry'
+      permission = activation === 'active' ? 'granted' : 'not-granted'
+      if (activation === 'no-access') status = 'Check website access and try again.'
     } catch {
       status = 'The browser could not change website access.'
     } finally {

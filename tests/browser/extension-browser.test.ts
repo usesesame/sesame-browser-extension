@@ -932,6 +932,139 @@ it.each(['onboarding', 'options', 'popup'])('offers retry for an unregistered gr
   }
 })
 
+it.each([
+  ['onboarding', 'revoked'],
+  ['options', 'revoked'],
+  ['popup', 'revoked'],
+  ['onboarding', 'unreadable'],
+])('recovers in %s when permission is %s during activation', async (view, outcome) => {
+  const screen = await context.newPage()
+  try {
+    await screen.addInitScript(reason => {
+      let granted = true
+      Object.assign(chrome.permissions, {
+        contains: async () => {
+          if (!granted && reason === 'unreadable') throw new Error('Permission unavailable')
+          return granted
+        },
+        getAll: async () => ({ origins: granted ? ['https://*/*'] : [] }),
+        request: async () => {
+          document.body.dataset.requested = 'yes'
+          granted = true
+          return true
+        },
+      })
+      Object.assign(chrome.scripting, { getRegisteredContentScripts: async () => [] })
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime)
+      Object.assign(chrome.runtime, {
+        sendMessage: async (message: { type: string }) => {
+          if (message.type === 'sesame:connect') return { state: 'ready' }
+          if (message.type === 'sesame:sync-inline-overlay') {
+            if (!document.body.dataset.requested) granted = false
+            return { enabled: true }
+          }
+          return send(message)
+        },
+      })
+    }, outcome)
+    await screen.goto(`chrome-extension://${new URL(worker.url()).host}/${view}.html`)
+    const retry = screen.getByRole('button', { name: 'Try again', exact: true })
+    await retry.click({ timeout: 3000 })
+    await expect.poll(() => retry.count(), { timeout: 1500 }).toBe(0)
+    expect(await screen.locator('body').innerText()).not.toMatch(/Website access is on|Sesame is ready|Click a login field|Available on login fields/)
+    expect(await screen.evaluate(() => document.body.dataset.requested)).toBeUndefined()
+    if (view === 'options') {
+      await screen.getByRole('switch', { name: 'Show Sesame on websites', checked: false }).click({ timeout: 2000 })
+    } else {
+      await screen.getByRole('button', { name: view === 'popup' ? 'Enable' : 'Enable on websites', exact: true }).click({ timeout: 2000 })
+    }
+    await expect.poll(() => screen.evaluate(() => document.body.dataset.requested)).toBe('yes')
+    await screen.getByText(/Sesame is ready|Click a login field|Available on login fields/).first().waitFor({ timeout: 2000 })
+  } finally {
+    await screen.close()
+  }
+})
+
+it('prevents a refresh during a pending popup retry', async () => {
+  const popup = await context.newPage()
+  try {
+    await popup.addInitScript(() => {
+      Object.assign(chrome.permissions, { contains: async () => true, getAll: async () => ({ origins: ['https://*/*'] }) })
+      Object.assign(chrome.scripting, { getRegisteredContentScripts: async () => [] })
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime)
+      Object.assign(chrome.runtime, {
+        sendMessage: async (message: { type: string }) => {
+          if (message.type !== 'sesame:sync-inline-overlay') return send(message)
+          document.body.dataset.pending = 'yes'
+          await new Promise(resolve => window.addEventListener('finish-retry', resolve, { once: true }))
+          return { enabled: true }
+        },
+      })
+    })
+    await popup.goto(`chrome-extension://${new URL(worker.url()).host}/popup.html`)
+    const refresh = popup.getByRole('button', { name: /check desktop connection and page again/i })
+    await expect.poll(() => refresh.isEnabled()).toBe(true)
+    await popup.getByRole('button', { name: 'Try again', exact: true }).click({ timeout: 3000 })
+    await expect.poll(() => popup.evaluate(() => document.body.dataset.pending)).toBe('yes')
+    expect(await refresh.isDisabled()).toBe(true)
+    await popup.evaluate(() => window.dispatchEvent(new Event('finish-retry')))
+    await popup.getByText('Available on login fields').waitFor({ timeout: 2000 })
+    expect(await refresh.isEnabled()).toBe(true)
+  } finally {
+    await popup.close()
+  }
+})
+
+it.each([false, true])('discards a stale site pause of %s after the user changes it', async paused => {
+  const popup = await context.newPage()
+  try {
+    await popup.addInitScript(initial => {
+      const origin = 'https://login.example.test'
+      let saved = initial
+      Object.assign(chrome.tabs, { query: async () => [{ id: 8, url: origin + '/login' }] })
+      Object.assign(chrome.permissions, { getAll: async () => ({ origins: ['https://*/*'] }) })
+      Object.assign(chrome.storage.local, {
+        get: async () => ({ inlineSettingsV1: { pausedOrigins: saved ? [origin] : [] } }),
+        set: async (data: { inlineSettingsV1: { pausedOrigins: string[] } }) => {
+          saved = data.inlineSettingsV1.pausedOrigins.includes(origin)
+          document.body.dataset.saved = String(saved)
+        },
+      })
+      Object.assign(chrome.scripting, {
+        executeScript: async () => [],
+        getRegisteredContentScripts: async () => {
+          if (document.body.dataset.delay) {
+            document.body.dataset.reading = 'yes'
+            await new Promise(resolve => window.addEventListener('release-read', resolve, { once: true }))
+          }
+          return [{ id: 'sesame-inline-button', matches: ['https://*/*'] }]
+        },
+      })
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime)
+      Object.assign(chrome.runtime, {
+        sendMessage: async (message: { type: string }) => {
+          if (message.type === 'sesame:inspect-surfaces') return { state: 'ready' }
+          if (message.type === 'sesame:sync-inline-overlay') return { enabled: true }
+          return send(message)
+        },
+      })
+    }, paused)
+    await popup.goto(`chrome-extension://${new URL(worker.url()).host}/popup.html`)
+    const refresh = popup.getByRole('button', { name: /check desktop connection and page again/i })
+    await expect.poll(() => refresh.isEnabled()).toBe(true)
+    await popup.evaluate(() => { document.body.dataset.delay = 'yes' })
+    await refresh.click()
+    await expect.poll(() => popup.evaluate(() => document.body.dataset.reading)).toBe('yes')
+    await popup.getByRole('button', { name: paused ? 'Resume' : 'Pause here' }).click({ timeout: 2000 })
+    await expect.poll(() => popup.evaluate(() => document.body.dataset.saved)).toBe(String(!paused))
+    await popup.evaluate(() => window.dispatchEvent(new Event('release-read')))
+    await expect.poll(() => refresh.isEnabled()).toBe(true)
+    expect(await popup.getByRole('button', { name: paused ? 'Pause here' : 'Resume' }).count()).toBe(1)
+  } finally {
+    await popup.close()
+  }
+})
+
 it('allows retry when website access is granted but registration fails', async () => {
   const setup = await context.newPage()
   try {
