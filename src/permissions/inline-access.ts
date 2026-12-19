@@ -1,5 +1,7 @@
-export const GLOBAL_HTTPS_PATTERN = 'https://*/*'
 import { isRecord } from '../shared/values'
+
+export const INLINE_CONTENT_SCRIPT_ID = 'sesame-inline-button'
+export const GLOBAL_HTTPS_PATTERN = 'https://*/*'
 export const INLINE_SETTINGS_KEY = 'inlineSettingsV1'
 
 export interface InlineSettings {
@@ -94,6 +96,15 @@ export async function clearPausedSites(storage: StorageArea = chrome.storage.loc
 export async function dismissOnboarding(storage: StorageArea = chrome.storage.local): Promise<void> {
   const settings = await loadInlineSettings(storage)
   await storage.set({ [INLINE_SETTINGS_KEY]: { ...settings, onboardingDismissed: true } })
+}
+
+export async function inlineButtonRegistered(): Promise<boolean> {
+  try {
+    const scripts = await chrome.scripting.getRegisteredContentScripts({ ids: [INLINE_CONTENT_SCRIPT_ID] })
+    return scripts.some(script => script.id === INLINE_CONTENT_SCRIPT_ID && script.matches?.includes(GLOBAL_HTTPS_PATTERN))
+  } catch {
+    return false
+  }
 }
 
 export async function activateInlineButton(): Promise<boolean> {

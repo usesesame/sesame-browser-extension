@@ -1,6 +1,4 @@
-export const INLINE_CONTENT_SCRIPT_ID = 'sesame-inline-button'
-
-import { GLOBAL_HTTPS_PATTERN } from '../permissions/inline-access'
+import { GLOBAL_HTTPS_PATTERN, INLINE_CONTENT_SCRIPT_ID } from '../permissions/inline-access'
 
 interface PermissionApi {
   getAll(): Promise<{ origins?: string[] }>

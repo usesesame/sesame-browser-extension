@@ -11,9 +11,9 @@ export async function handleExtensionCommand(
 ): Promise<boolean> {
   if (command === 'fill-login') {
     const page = tabFillContext(tab)
-    const expected = page.ok ? { tabId: page.tabId, origin: page.origin } : undefined
+    if (!page.ok) return true
+    const expected = { tabId: page.tabId, origin: page.origin }
     const { phase } = await coordinator.fillActivePage(undefined, expected)
-    if (!expected) return true
     if (phase.name === 'complete') notice.forget(expected.tabId)
     if (phase.name === 'failed' && phase.code === 'page-restricted') {
       const current = await readTab(expected.tabId).catch(() => undefined)

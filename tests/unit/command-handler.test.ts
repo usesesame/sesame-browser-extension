@@ -16,6 +16,14 @@ function setup() {
 }
 
 describe('login shortcut recovery', () => {
+  it.each([undefined, { id: 8 }, { ...tab, url: 'chrome://settings/' }])('ignores an unusable shortcut target %o', async target => {
+    const { coordinator, notice, readTab } = setup()
+    expect(await handleExtensionCommand('fill-login', coordinator, target, notice, readTab)).toBe(true)
+    expect(coordinator.fillActivePage).not.toHaveBeenCalled()
+    expect(readTab).not.toHaveBeenCalled()
+    expect(notice.hold).not.toHaveBeenCalled()
+  })
+
   it('marks only the invoking tab after a restriction and never repeats the fill', async () => {
     const { coordinator, notice, run } = setup()
     await run()

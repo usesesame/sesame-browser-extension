@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte'
   import {
-    activateInlineButton, clearPausedSites, GLOBAL_HTTPS_PATTERN, inlinePermissionMode, loadInlineSettings,
+    activateInlineButton, inlineButtonRegistered, clearPausedSites, GLOBAL_HTTPS_PATTERN, inlinePermissionMode, loadInlineSettings,
     removeAllInlinePermissions, removeLegacySitePermissions, setSitePaused,
     setCardSuggestionsEnabled,
   } from '../permissions/inline-access'
@@ -183,12 +183,13 @@
     const revision = ++settingsRevision
     try {
       const [permissions, settings] = await Promise.all([chrome.permissions.getAll(), loadInlineSettings()])
-      if (revision !== settingsRevision) return
       const mode = inlinePermissionMode(permissions.origins)
-      if (enabled !== (mode === 'global')) {
-        accessMessage = ''
-        activationFailed = false
+      const failed = mode === 'global' && !await inlineButtonRegistered()
+      if (revision !== settingsRevision) return
+      if (enabled !== (mode === 'global') || activationFailed !== failed) {
+        accessMessage = failed ? 'Sesame could not start the login button.' : ''
       }
+      activationFailed = failed
       enabled = mode === 'global'
       legacyAccess = mode === 'legacy-sites'
       pausedOrigins = settings.pausedOrigins

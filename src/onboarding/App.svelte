@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { activateInlineButton, dismissOnboarding, GLOBAL_HTTPS_PATTERN } from '../permissions/inline-access'
+  import { activateInlineButton, inlineButtonRegistered, dismissOnboarding, GLOBAL_HTTPS_PATTERN } from '../permissions/inline-access'
   import { CONNECTION_RESPONSE_TIMEOUT_MS, DESKTOP_RELEASES_URL } from '../protocol/connection-presentation'
   import Shortcuts from '../shared/Shortcuts.svelte'
   import { SESAME_LINKS } from '../shared/links'
@@ -35,10 +35,11 @@
   async function refreshAccess() {
     const revision = ++permissionRevision
     const granted = await chrome.permissions.contains({ origins: [GLOBAL_HTTPS_PATTERN] }).catch(() => false)
+    const registered = granted && await inlineButtonRegistered()
     if (revision !== permissionRevision) return
-    if (!granted) activationFailed = false
-    const next = granted && !activationFailed ? 'granted' : 'not-granted'
-    if (permission !== next) status = ''
+    const next = registered ? 'granted' : 'not-granted'
+    if (permission !== next || activationFailed) status = ''
+    activationFailed = granted && !registered
     permission = next
   }
 
@@ -124,7 +125,6 @@
       }
       activationFailed = !(await activateInlineButton())
       permission = activationFailed ? 'not-granted' : 'granted'
-      if (activationFailed) status = 'Sesame could not start the login button.'
     } catch {
       status = 'The browser could not change website access.'
     } finally {
@@ -157,7 +157,7 @@
 
     <section aria-live="polite">
       <h1>{view.headline}</h1>
-      <p class="lead">{view.lead}</p>
+      <p class="lead">{activationFailed && desktop.status === 'ready' ? 'Sesame could not start the login button.' : view.lead}</p>
     </section>
 
     <ol class="steps">
@@ -166,7 +166,11 @@
           <span class="marker">{#if step.state === 'done'}<Icon name="check" size={14} />{:else}{index + 1}{/if}</span>
           <div>
             <strong>{step.title}</strong>
-            {#if step.detail}<p>{step.detail}</p>{/if}
+            {#if index === 1 && activationFailed && step.state === 'current'}
+              <p>Website access is on. You can still fill from the toolbar.</p>
+            {:else if step.detail}
+              <p>{step.detail}</p>
+            {/if}
             {#if step.state === 'current' && index === 0 && view.connection && view.showConnectionAction}
               <div class="actions">
                 {#if pairingRequired}

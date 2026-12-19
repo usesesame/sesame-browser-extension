@@ -18,7 +18,7 @@
     CHECKING_PRESENTATION, CONNECTION_RESPONSE_TIMEOUT_MS, DESKTOP_RELEASES_URL, presentConnection, type ConnectionPresentation,
   } from '../protocol/connection-presentation'
   import {
-    activateInlineButton, GLOBAL_HTTPS_PATTERN, inlinePermissionMode, loadInlineSettings, originPattern, setSitePaused,
+    activateInlineButton, inlineButtonRegistered, GLOBAL_HTTPS_PATTERN, inlinePermissionMode, loadInlineSettings, originPattern, setSitePaused,
   } from '../permissions/inline-access'
   import Header from './components/Header.svelte'
   import StatusCard from './components/StatusCard.svelte'
@@ -52,6 +52,8 @@
   let activeTabId: number | null = null
   let activeOrigin = ''
   let inlineGlobalEnabled = false
+  let inlineActivationFailed = false
+  let inlineRevision = 0
   let inlineLegacyAccess = false
   let inlineSitePaused = false
   let inlineWorking = false
@@ -154,6 +156,7 @@
   }
 
   async function inspectPage() {
+    const revision = ++inlineRevision
     page = { kind: 'checking', code: 'checking', hostname: '', hasUsernameField: false, hasPasswordField: false }
     inlineFeedback = ''
     try {
@@ -176,11 +179,19 @@
         loadInlineSettings(),
       ])
       const permissionMode = inlinePermissionMode(permissions.origins)
-      inlineGlobalEnabled = permissionMode === 'global'
-      inlineLegacyAccess = permissionMode === 'legacy-sites'
-      inlineSitePaused = activeOrigin ? settings.pausedOrigins.includes(activeOrigin) : false
+      const registered = permissionMode === 'global' && await inlineButtonRegistered()
+      if (revision === inlineRevision) {
+        inlineGlobalEnabled = registered
+        inlineActivationFailed = permissionMode === 'global' && !registered
+        inlineLegacyAccess = permissionMode === 'legacy-sites'
+        inlineSitePaused = activeOrigin ? settings.pausedOrigins.includes(activeOrigin) : false
+      }
     } catch {
-      inlineSitePaused = false
+      if (revision === inlineRevision) {
+        inlineGlobalEnabled = false
+        inlineActivationFailed = false
+        inlineSitePaused = false
+      }
     }
     identityFields = []
     cardFields = []
@@ -229,17 +240,19 @@
   async function enableInlineEverywhere() {
     if (inlineWorking) return
     inlineWorking = true
+    inlineRevision++
     inlineFeedback = ''
     try {
-      const granted = await chrome.permissions.request({ origins: [GLOBAL_HTTPS_PATTERN] })
+      const granted = inlineActivationFailed || await chrome.permissions.request({ origins: [GLOBAL_HTTPS_PATTERN] })
       if (!granted) {
         inlineFeedback = 'Website access was not granted.'
         return
       }
       if (!await activateInlineButton()) {
-        inlineFeedback = 'Sesame could not start the login button. Try again.'
+        inlineActivationFailed = true
         return
       }
+      inlineActivationFailed = false
       inlineGlobalEnabled = true
       inlineLegacyAccess = false
       if (activeTabId !== null && activeOrigin && !inlineSitePaused) {
@@ -744,9 +757,9 @@
     {#if !inlineGlobalEnabled}
       <div>
         <strong>Show Sesame on login fields</strong>
-        <p>{inlineLegacyAccess ? 'Expand access to all HTTPS sites.' : 'This allows access to all HTTPS sites.'}</p>
+        <p>{inlineActivationFailed ? 'Sesame could not start the login button.' : inlineLegacyAccess ? 'Expand access to all HTTPS sites.' : 'This allows access to all HTTPS sites.'}</p>
       </div>
-      <button type="button" disabled={inlineWorking} on:click={enableInlineEverywhere}>{inlineWorking ? 'Enabling…' : 'Enable'}</button>
+      <button type="button" disabled={inlineWorking} on:click={enableInlineEverywhere}>{inlineWorking ? 'Enabling…' : inlineActivationFailed ? 'Try again' : 'Enable'}</button>
     {:else}
       <strong role="status">{inlineSitePaused ? 'Paused on this site' : 'Available on login fields'}</strong>
       {#if activeOrigin}

@@ -265,6 +265,8 @@ export function attachInlineButton(options: OverlayOptions): () => void {
   let clipped = false
   let hiddenForSpace = false
   let layoutFrame: number | undefined
+  let lastBounds: DOMRect | undefined
+  let layoutChanged = false
   const sizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(positionOverlay)
   const fieldObserver = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(entries => {
     const entry = entries[entries.length - 1]
@@ -413,7 +415,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     status.textContent = text
     renderState()
     positionOverlay()
-    return true
+    return !hiddenForSpace
   }
 
   function showOverlay(anchor: SafeAnchor) {
@@ -445,10 +447,19 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     releaseGate.rearm()
     renderState()
     positionOverlay()
+    trackAnchor()
     void refreshCapability()
   }
 
+  function stopTracking() {
+    if (layoutFrame !== undefined) window.cancelAnimationFrame(layoutFrame)
+    layoutFrame = undefined
+    lastBounds = undefined
+    layoutChanged = false
+  }
+
   function hideOverlay() {
+    stopTracking()
     resetConfirmation()
     fieldObserver?.disconnect()
     sizeObserver?.disconnect()
@@ -470,10 +481,21 @@ export function attachInlineButton(options: OverlayOptions): () => void {
   }
 
   function schedulePosition() {
-    if (!anchorField || layoutFrame !== undefined) return
+    layoutChanged = true
+  }
+
+  function trackAnchor() {
+    if (!anchorField || stopped || layoutFrame !== undefined) return
     layoutFrame = window.requestAnimationFrame(() => {
       layoutFrame = undefined
-      positionOverlay()
+      if (!anchorField || stopped) return
+      const bounds = anchorField.getBoundingClientRect()
+      if (layoutChanged || bounds.x !== lastBounds?.x || bounds.y !== lastBounds?.y) {
+        layoutChanged = false
+        lastBounds = bounds
+        positionOverlay()
+      }
+      trackAnchor()
     })
   }
 
@@ -828,7 +850,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
 
   return () => {
     stopped = true
-    if (layoutFrame !== undefined) window.cancelAnimationFrame(layoutFrame)
+    stopTracking()
     sizeObserver?.disconnect()
     fieldObserver?.disconnect()
     pageObserver.disconnect()
