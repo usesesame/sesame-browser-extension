@@ -1,52 +1,72 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { dismissOnboarding, GLOBAL_HTTPS_PATTERN } from '../permissions/inline-access'
+  import { activateInlineButton, inlineButtonRegistered, dismissOnboarding, GLOBAL_HTTPS_PATTERN } from '../permissions/inline-access'
   import { CONNECTION_RESPONSE_TIMEOUT_MS, DESKTOP_RELEASES_URL } from '../protocol/connection-presentation'
   import Shortcuts from '../shared/Shortcuts.svelte'
   import { SESAME_LINKS } from '../shared/links'
-  import { desktopStateFromResponse, onboardingView, setupSteps, type DesktopState, type PermissionState } from './readiness'
+  import { desktopStateFromResponse, needsPairing, onboardingView, setupSteps, type DesktopState, type PermissionState } from './readiness'
   import Icon from '../shared/Icon.svelte'
 
   let permission: PermissionState = 'not-granted'
   let desktop: DesktopState = { status: 'checking' }
+  let permissionRevision = 0
+  let activationFailed = false
   let working = false
   let checking = false
+  let checkAgain = false
   let opening = false
   let status = ''
 
+  $: pairingRequired = needsPairing(desktop)
   $: view = onboardingView(permission, desktop)
   $: steps = setupSteps(permission, desktop)
 
   onMount(() => {
-    void initialize()
+    void refreshAccess()
+    void checkDesktop()
     const recheck = () => {
-      if (desktop.status !== 'ready') void checkDesktop(true)
+      if (!working) void refreshAccess()
+      if (desktop.status !== 'ready') void checkDesktop()
     }
     window.addEventListener('focus', recheck)
     return () => window.removeEventListener('focus', recheck)
   })
 
-  async function initialize() {
-    try {
-      const granted = await chrome.permissions.contains({ origins: [GLOBAL_HTTPS_PATTERN] })
-      permission = granted ? 'granted' : 'not-granted'
-    } catch {
-      permission = 'not-granted'
-    }
-    await checkDesktop(true)
+  async function refreshAccess() {
+    const revision = ++permissionRevision
+    const granted = await chrome.permissions.contains({ origins: [GLOBAL_HTTPS_PATTERN] }).catch(() => false)
+    const registered = granted && await inlineButtonRegistered()
+    if (revision !== permissionRevision) return
+    const next = registered ? 'granted' : 'not-granted'
+    if (permission !== next || activationFailed) status = ''
+    activationFailed = granted && !registered
+    permission = next
   }
 
-  async function checkDesktop(force: boolean) {
-    if (checking) return
+  async function checkDesktop() {
+    if (checking) {
+      checkAgain = true
+      return
+    }
     checking = true
     try {
-      const response = await withTimeout(
-        chrome.runtime.sendMessage({ type: 'sesame:connect', force }),
-        CONNECTION_RESPONSE_TIMEOUT_MS,
-      )
-      desktop = desktopStateFromResponse(response)
-    } catch {
-      desktop = { status: 'blocked', code: 'extension-response-timeout' }
+      do {
+        checkAgain = false
+        let result: DesktopState
+        try {
+          const response = await withTimeout(
+            chrome.runtime.sendMessage({ type: 'sesame:connect', force: true }),
+            CONNECTION_RESPONSE_TIMEOUT_MS,
+          )
+          result = desktopStateFromResponse(response)
+        } catch {
+          result = { status: 'blocked', code: 'extension-response-timeout' }
+        }
+        if (!checkAgain) {
+          desktop = result
+          if (!needsPairing(desktop)) status = ''
+        }
+      } while (checkAgain)
     } finally {
       checking = false
     }
@@ -54,10 +74,23 @@
 
   async function retry() {
     status = ''
-    await checkDesktop(true)
+    await checkDesktop()
     status = desktop.status === 'ready'
       ? 'Sesame is connected.'
       : 'Sesame is still not connected.'
+  }
+
+  async function openPairingSettings() {
+    if (opening) return
+    opening = true
+    status = ''
+    try {
+      await chrome.runtime.openOptionsPage()
+    } catch {
+      if (pairingRequired) status = 'Open Sesame from your browser extensions menu and choose Options.'
+    } finally {
+      opening = false
+    }
   }
 
   async function openDesktop() {
@@ -82,18 +115,18 @@
   async function enableEverywhere() {
     if (working) return
     working = true
+    permissionRevision++
     status = ''
     try {
-      const granted = await chrome.permissions.request({ origins: [GLOBAL_HTTPS_PATTERN] })
+      const granted = activationFailed || await chrome.permissions.request({ origins: [GLOBAL_HTTPS_PATTERN] })
       if (!granted) {
         status = 'Website access was not granted.'
         return
       }
-      permission = 'granted'
-      await chrome.runtime.sendMessage({ type: 'sesame:sync-inline-overlay' })
-      status = desktop.status === 'ready'
-        ? 'Sesame is ready on HTTPS login fields.'
-        : 'Website access is on. Sesame starts filling once the desktop app is connected.'
+      const activation = await activateInlineButton()
+      activationFailed = activation === 'retry'
+      permission = activation === 'active' ? 'granted' : 'not-granted'
+      if (activation === 'no-access') status = 'Check website access and try again.'
     } catch {
       status = 'The browser could not change website access.'
     } finally {
@@ -126,7 +159,7 @@
 
     <section aria-live="polite">
       <h1>{view.headline}</h1>
-      <p class="lead">{view.lead}</p>
+      <p class="lead">{activationFailed && desktop.status === 'ready' ? 'Sesame could not start the login button.' : view.lead}</p>
     </section>
 
     <ol class="steps">
@@ -135,10 +168,16 @@
           <span class="marker">{#if step.state === 'done'}<Icon name="check" size={14} />{:else}{index + 1}{/if}</span>
           <div>
             <strong>{step.title}</strong>
-            {#if step.detail}<p>{step.detail}</p>{/if}
+            {#if index === 1 && activationFailed && step.state === 'current'}
+              <p>Website access is on. You can still fill from the toolbar.</p>
+            {:else if step.detail}
+              <p>{step.detail}</p>
+            {/if}
             {#if step.state === 'current' && index === 0 && view.connection && view.showConnectionAction}
               <div class="actions">
-                {#if view.connection.action === 'install' || view.connection.action === 'update'}
+                {#if pairingRequired}
+                  <button class="primary" type="button" disabled={opening || checking} on:click={openPairingSettings}>Open pairing settings</button>
+                {:else if view.connection.action === 'install' || view.connection.action === 'update'}
                   <a class="primary" href={DESKTOP_RELEASES_URL} target="_blank" rel="noopener noreferrer">{view.connection.actionLabel}</a>
                 {:else if view.connection.action === 'open-desktop'}
                   <button class="primary" type="button" disabled={opening} on:click={openDesktop}>
@@ -148,14 +187,14 @@
                 <button class="secondary" type="button" disabled={checking} on:click={retry}>
                   {checking ? 'Checking…' : 'Check again'}
                 </button>
-                {#if view.connection.action !== 'install' && view.connection.action !== 'update'}
+                {#if !pairingRequired && view.connection.action !== 'install' && view.connection.action !== 'update'}
                   <a class="quiet" href={DESKTOP_RELEASES_URL} target="_blank" rel="noopener noreferrer">Download Sesame</a>
                 {/if}
               </div>
             {:else if step.state === 'current' && index === 1}
               <div class="actions">
                 <button class="primary" type="button" disabled={working} on:click={enableEverywhere}>
-                  {working ? 'Waiting for the browser…' : 'Enable on websites'}
+                  {working ? 'Waiting for the browser…' : activationFailed ? 'Try again' : 'Enable on websites'}
                 </button>
                 <button class="quiet" type="button" on:click={finish}>Not now</button>
               </div>
@@ -209,11 +248,11 @@
   .lead { margin: 14px 0 0; color: var(--text-muted); font-size: var(--type-3); line-height: 1.55; }
   .steps { display: grid; gap: var(--space-4); margin: 28px 0 0; padding: 0; list-style: none; }
   .steps li { display: flex; align-items: flex-start; gap: var(--space-3); transition: opacity .2s ease; }
-  .steps li.waiting .marker, .steps li.waiting strong, .steps li.waiting p { opacity: .6; }
+  .steps li.waiting .marker, .steps li.waiting strong, .steps li.waiting p { color: var(--text-muted); }
   .steps strong { color: var(--helper-heading); font-size: var(--type-3); font-weight: var(--weight-medium); }
   .steps p { margin: 1px 0 0; color: var(--text-muted); font-size: var(--type-2); line-height: 1.45; }
   .marker { display: grid; flex: none; width: 24px; height: 24px; place-items: center; border-radius: 50%; border: 1px solid var(--border-strong); color: var(--text-2); font-size: var(--type-1); font-weight: var(--weight-bold); transition: background-color .2s ease, color .2s ease; }
-  .steps li.current .marker { border-color: var(--accent); color: var(--accent); }
+  .steps li.current .marker { border-color: currentColor; color: var(--accent-link); }
   .steps li.done .marker { border-color: transparent; color: var(--on-accent); background: var(--accent); }
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-3); }
   button, a.primary {

@@ -1,12 +1,12 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte'
   import {
-    clearPausedSites, GLOBAL_HTTPS_PATTERN, inlinePermissionMode, loadInlineSettings,
+    activateInlineButton, inlineButtonRegistered, clearPausedSites, GLOBAL_HTTPS_PATTERN, inlinePermissionMode, loadInlineSettings,
     removeAllInlinePermissions, removeLegacySitePermissions, setSitePaused,
-    setCardSuggestionsEnabled,
+    setCardSuggestionsEnabled, type InlineSettings,
   } from '../permissions/inline-access'
   import { safeDiagnosticText } from '../protocol/diagnostics'
-  import { desktopStateFromResponse, type DesktopState } from '../onboarding/readiness'
+  import { desktopStateFromResponse, needsPairing, type DesktopState } from '../onboarding/readiness'
   import { presentConnection, READY_PRESENTATION, CHECKING_PRESENTATION } from '../protocol/connection-presentation'
   import Shortcuts from '../shared/Shortcuts.svelte'
   import { SESAME_LINKS } from '../shared/links'
@@ -32,11 +32,17 @@
     pairMessage = ''
   }
 
+  function cancelPairing() {
+    clearPairing()
+    pairMessage = 'Pairing cancelled. To try again, choose Pair browser in desktop Settings first.'
+  }
+
   onDestroy(clearPairing)
 
   async function begin() {
     if (pairing) return
     const attempt = new AbortController()
+    pairedHere = false
     pairing = attempt
     pairMessage = 'Connecting to Sesame…'
     expiry = setTimeout(() => {
@@ -66,6 +72,7 @@
     try {
       await profileKeys(pendingKeys)
       clearPairing()
+      pairedHere = true
       pairMessage = 'This profile is paired.'
       desktop = { status: 'checking' }
       diagnostic = undefined
@@ -79,6 +86,11 @@
     }
   }
 
+  let settingsRevision = 0
+  let preferencesRevision = 0
+  let pairedHere = false
+  let accessMessage = ''
+  let activationFailed = false
   let enabled = false
   let legacyAccess = false
   let pausedOrigins: string[] = []
@@ -101,6 +113,7 @@
     })
   }
 
+  $: offerAccess = pairedHere && desktop.status === 'ready' && !enabled && !legacyAccess
   $: connection = desktop.status === 'ready'
     ? READY_PRESENTATION
     : desktop.status === 'checking' ? CHECKING_PRESENTATION : presentConnection(desktop.code)
@@ -109,6 +122,7 @@
     void refresh()
     void checkDesktop()
     const recheck = () => {
+      if (!working) void refresh()
       if (desktop.status !== 'ready') void checkDesktop()
     }
     window.addEventListener('focus', recheck)
@@ -166,16 +180,29 @@
     }
   }
 
+  function applyPreferences(settings: InlineSettings) {
+    pausedOrigins = settings.pausedOrigins
+    cardSuggestionsEnabled = settings.cardSuggestionsEnabled
+    preferencesRevision++
+  }
+
   async function refresh() {
+    const revision = ++settingsRevision
+    const preferencesAtStart = preferencesRevision
     try {
       const [permissions, settings] = await Promise.all([chrome.permissions.getAll(), loadInlineSettings()])
       const mode = inlinePermissionMode(permissions.origins)
+      const failed = mode === 'global' && !await inlineButtonRegistered()
+      if (revision !== settingsRevision) return
+      if (enabled !== (mode === 'global') || activationFailed !== failed) {
+        accessMessage = failed ? 'Sesame could not start the login button.' : ''
+      }
+      activationFailed = failed
       enabled = mode === 'global'
       legacyAccess = mode === 'legacy-sites'
-      pausedOrigins = settings.pausedOrigins
-      cardSuggestionsEnabled = settings.cardSuggestionsEnabled
+      if (preferencesAtStart === preferencesRevision) applyPreferences(settings)
     } catch {
-      status = 'Could not load the current settings.'
+      if (revision === settingsRevision) status = 'Could not load the current settings.'
     }
   }
 
@@ -183,78 +210,67 @@
     if (working) return
     working = true
     try {
-      const settings = await setCardSuggestionsEnabled(!cardSuggestionsEnabled)
-      cardSuggestionsEnabled = settings.cardSuggestionsEnabled
+      applyPreferences(await setCardSuggestionsEnabled(!cardSuggestionsEnabled))
       status = cardSuggestionsEnabled ? 'Card suggestions are available on secure checkout forms.' : 'Card suggestions are disabled.'
     } catch { status = 'Could not change card suggestions.' }
     finally { working = false }
   }
 
-  async function toggleGlobal() {
+  async function enableOnWebsites() {
     if (working) return
     working = true
-    status = ''
+    settingsRevision++
+    accessMessage = ''
     try {
-      if (enabled || legacyAccess) {
-        await chrome.runtime.sendMessage({ type: 'sesame:detach-inline-overlays' })
-        const removed = await removeAllInlinePermissions()
-        if (!removed) throw new Error('permission removal failed')
-        enabled = false
-        legacyAccess = false
-        status = 'Sesame was removed from website fields.'
-      } else {
-        enabled = await chrome.permissions.request({ origins: [GLOBAL_HTTPS_PATTERN] })
-        status = enabled ? 'Sesame is ready on HTTPS login fields.' : 'Website access was not granted.'
-      }
-      await chrome.runtime.sendMessage({ type: 'sesame:sync-inline-overlay' })
-    } catch {
-      status = 'Could not change website access.'
-    } finally {
-      working = false
-    }
-  }
-
-  async function upgradeGlobal() {
-    if (working) return
-    working = true
-    status = ''
-    try {
-      const granted = await chrome.permissions.request({ origins: [GLOBAL_HTTPS_PATTERN] })
-      if (!granted) {
-        status = 'Website access was not granted.'
+      if (!enabled && !await chrome.permissions.request({ origins: [GLOBAL_HTTPS_PATTERN] })) {
+        accessMessage = 'Website access was not granted.'
         return
       }
-      enabled = true
+      if (legacyAccess) await removeLegacySitePermissions().catch(() => false)
       legacyAccess = false
-      await removeLegacySitePermissions().catch(() => false)
-      await chrome.runtime.sendMessage({ type: 'sesame:sync-inline-overlay' })
-      status = 'Sesame is ready on HTTPS login fields.'
+      const activation = await activateInlineButton()
+      enabled = activation !== 'no-access'
+      activationFailed = activation === 'retry'
+      if (!enabled) accessMessage = 'Check website access and try again.'
+      if (activationFailed) accessMessage = 'Sesame could not start the login button.'
     } catch {
-      status = enabled ? 'Sesame is ready on HTTPS login fields.' : 'Could not change website access.'
+      accessMessage = 'Could not change website access.'
     } finally {
       working = false
     }
   }
 
-  async function resume(origin: string) {
+  async function toggleGlobal() {
+    if (working) return
+    if (!enabled && !legacyAccess) return enableOnWebsites()
+    working = true
+    settingsRevision++
+    accessMessage = ''
     try {
-      await setSitePaused(origin, false)
-      pausedOrigins = pausedOrigins.filter((candidate) => candidate !== origin)
+      await chrome.runtime.sendMessage({ type: 'sesame:detach-inline-overlays' })
+      if (!await removeAllInlinePermissions()) throw new Error('permission removal failed')
+      enabled = false
+      legacyAccess = false
+      activationFailed = false
       await chrome.runtime.sendMessage({ type: 'sesame:sync-inline-overlay' })
-      status = `Sesame resumed on ${new URL(origin).hostname}.`
     } catch {
-      status = 'Could not resume that site.'
+      accessMessage = 'Could not change website access.'
+    } finally {
+      working = false
     }
   }
 
-  async function resumeAll() {
+  async function resume(origin?: string) {
+    if (working) return
+    working = true
     try {
-      const settings = await clearPausedSites()
-      pausedOrigins = settings.pausedOrigins
+      applyPreferences(origin ? await setSitePaused(origin, false) : await clearPausedSites())
       await chrome.runtime.sendMessage({ type: 'sesame:sync-inline-overlay' })
-      status = 'All paused sites were resumed.'
+      status = origin ? `Sesame resumed on ${new URL(origin).hostname}.` : 'All paused sites were resumed.'
     } catch {
-      status = 'Could not resume the paused sites.'
+      status = origin ? 'Could not resume that site.' : 'Could not resume the paused sites.'
+    } finally {
+      working = false
     }
   }
 </script>
@@ -267,7 +283,11 @@
       <Icon name={desktop.status === 'ready' ? 'check' : desktop.status === 'blocked' ? 'alert' : 'refresh'} size={22} />
       <div class="copy">
         <strong>{connection.title}</strong>
-        {#if connection.message}<p>{connection.message}</p>{/if}
+        {#if needsPairing(desktop)}
+          <p>Unlock Sesame on this computer. If this profile is new, pair it below.</p>
+        {:else if connection.message}
+          <p>{connection.message}</p>
+        {/if}
       </div>
     </div>
     {#if desktop.status !== 'ready'}
@@ -297,9 +317,9 @@
       <div class="actions">
         {#if pairing}
           {#if pendingKeys}<button class="btn primary" type="button" disabled={savingPair} on:click={savePairing}>Codes match</button>{/if}
-          <button class="btn" type="button" disabled={savingPair} on:click={clearPairing}>Cancel</button>
+          <button class="btn" type="button" disabled={savingPair} on:click={cancelPairing}>Cancel</button>
         {:else}
-          <button class="btn" type="button" on:click={begin}>Pair with desktop</button>
+          <button class="btn" class:primary={needsPairing(desktop)} type="button" on:click={begin}>{pairedHere ? 'Pair again' : 'Pair with desktop'}</button>
         {/if}
       </div>
     </div>
@@ -307,15 +327,22 @@
 
   <section>
     <h2>Website access</h2>
-    <div class="row">
+    <div class="row" class:offer={offerAccess}>
       <div class="copy">
         <strong>Show Sesame on websites</strong>
-        <p>{enabled ? 'Sesame appears on forms across HTTPS sites.' : legacyAccess ? 'Upgrade from selected sites to all HTTPS sites.' : 'The popup and shortcuts still work. Enabling this grants access to all HTTPS sites.'}</p>
+        {#if !activationFailed}
+          <p>{enabled ? 'Click a login field on an HTTPS site to see Fill with Sesame.' : legacyAccess ? 'Upgrade from selected sites to all HTTPS sites.' : 'Allow access to all HTTPS sites to see Fill with Sesame beside login fields.'}</p>
+        {/if}
+        {#if accessMessage}<p role="status">{accessMessage}</p>{/if}
       </div>
-      {#if legacyAccess}
-        <button class="btn" type="button" disabled={working} on:click={upgradeGlobal}>{working ? 'Upgrading…' : 'Upgrade'}</button>
+      {#if offerAccess}
+        <button class="btn primary" type="button" disabled={working} on:click={enableOnWebsites}>Enable on websites</button>
+      {:else}
+        {#if legacyAccess || activationFailed}
+          <button class="btn" type="button" disabled={working} on:click={enableOnWebsites}>{activationFailed ? 'Try again' : 'Upgrade'}</button>
+        {/if}
+        <Switch checked={enabled || legacyAccess} disabled={working} label="Show Sesame on websites" onToggle={toggleGlobal} />
       {/if}
-      <Switch checked={enabled || legacyAccess} disabled={working} label="Show Sesame on websites" onToggle={toggleGlobal} />
     </div>
     <div class="row">
       <div class="copy">
@@ -327,11 +354,11 @@
     {#if pausedOrigins.length > 0}
       <div class="row">
         <strong class="copy">Paused sites</strong>
-        {#if pausedOrigins.length > 1}<button class="btn" type="button" on:click={resumeAll}>Resume all</button>{/if}
+        {#if pausedOrigins.length > 1}<button class="btn" type="button" disabled={working} on:click={() => resume()}>Resume all</button>{/if}
       </div>
       <ul class="paused">
         {#each pausedOrigins as origin (origin)}
-          <li><span>{new URL(origin).hostname}</span><button class="btn small" type="button" on:click={() => resume(origin)}>Resume</button></li>
+          <li><span>{new URL(origin).hostname}</span><button class="btn small" type="button" disabled={working} on:click={() => resume(origin)}>Resume</button></li>
         {/each}
       </ul>
     {/if}
@@ -411,6 +438,6 @@
     h1 { font-size: var(--type-5); }
     .btn { white-space: normal; }
     .links .hint { display: block; margin: var(--space-1) 0 0; }
-    .pairing .copy { flex-basis: 100%; }
+    .pairing .copy, .offer .copy { flex-basis: 100%; }
   }
 </style>

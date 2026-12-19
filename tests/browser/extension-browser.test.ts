@@ -808,6 +808,381 @@ async function waitForPairedProfile(options: Page, timeout: number) {
   expect(await inspectProfile(options)).toBe(true)
 }
 
+it('offers the login button after pairing and only asks for website access on request', async () => {
+  const options = await context.newPage()
+  try {
+    await options.addInitScript(() => {
+      const api = chrome.permissions as unknown as {
+        getAll: () => Promise<{ origins: string[] }>
+        contains: () => Promise<boolean>
+        request: () => Promise<boolean>
+      }
+      api.contains = async () => !!document.body.dataset.allowed
+      api.getAll = async () => ({ origins: document.body.dataset.allowed ? ['https://*/*'] : [] })
+      api.request = async () => {
+        if (!document.body.dataset.requested) {
+          document.body.dataset.requested = 'yes'
+          return false
+        }
+        document.body.dataset.allowed = 'yes'
+        return true
+      }
+      const runtime = chrome.runtime as unknown as {sendMessage: (message: {type: string}) => Promise<unknown>}
+      runtime.sendMessage = async message => message.type === 'sesame:connect' ? { state: 'ready' } : { enabled: true }
+    })
+    await options.goto(`chrome-extension://${new URL(worker.url()).host}/options.html`)
+    await inspectProfile(options, true)
+    await installEnrollment(options)
+    const enable = options.getByRole('button', { name: 'Enable on websites' })
+    await options.getByRole('button', { name: 'Pair with desktop' }).click()
+    await options.getByRole('button', { name: 'Codes match' }).click({ timeout: 5000 })
+    await waitForPairedProfile(options, 5000)
+    expect(await options.evaluate(() => document.body.dataset.requested)).toBeUndefined()
+    await enable.click({ timeout: 2000 })
+    await options.getByText('Website access was not granted.').waitFor({ timeout: 2000 })
+    await enable.click({ timeout: 2000 })
+    const toggle = options.getByRole('switch', { name: 'Show Sesame on websites' })
+    await expect.poll(() => toggle.getAttribute('aria-checked', { timeout: 1500 })).toBe('true')
+    expect(await enable.count()).toBe(0)
+    expect(await options.getByRole('button', { name: 'Try again' }).count()).toBe(0)
+    expect(await options.getByRole('button', { name: 'Pair again' }).count()).toBe(1)
+    await options.evaluate(() => {
+      delete document.body.dataset.allowed
+      window.dispatchEvent(new Event('focus'))
+    })
+    await enable.waitFor({ timeout: 2000 })
+  } finally {
+    await inspectProfile(options, true)
+    await options.close()
+  }
+}, 20000)
+
+async function openOptionsWithPausedSites() {
+  const options = await context.newPage()
+  await options.addInitScript(() => {
+    let settings = { pausedOrigins: ['https://first.example.test', 'https://second.example.test'], cardSuggestionsEnabled: true }
+    Object.assign(chrome.permissions, {
+      getAll: async () => ({ origins: document.body.dataset.access ? ['https://first.example.test/*'] : [] }),
+    })
+    Object.assign(chrome.storage.local, {
+      get: async () => {
+        const snapshot = settings
+        if (document.body.dataset.delayRead) {
+          delete document.body.dataset.delayRead
+          document.body.dataset.reading = 'yes'
+          await new Promise(resolve => window.addEventListener('release-read', resolve, { once: true }))
+        }
+        return { inlineSettingsV1: snapshot }
+      },
+      set: async (data: { inlineSettingsV1: typeof settings }) => {
+        if (document.body.dataset.rejectWrite) {
+          delete document.body.dataset.rejectWrite
+          document.body.dataset.writing = 'yes'
+          await new Promise(resolve => window.addEventListener('reject-write', resolve, { once: true }))
+          throw new Error('Storage unavailable')
+        }
+        settings = data.inlineSettingsV1
+      },
+    })
+    Object.assign(chrome.runtime, { sendMessage: async () => ({ state: 'ready' }) })
+  })
+  await options.goto(`chrome-extension://${new URL(worker.url()).host}/options.html`)
+  return options
+}
+
+it.each(['cards', 'resume', 'resume all'])('preserves the Options write for %s when a late refresh brings new permissions', async action => {
+  const options = await openOptionsWithPausedSites()
+  try {
+    const cards = options.getByRole('switch', { name: 'Suggest cards on checkout forms' })
+    const sites = options.getByRole('listitem').filter({ hasText: '.example.test' })
+    const resumeAll = options.getByRole('button', { name: 'Resume all' })
+    await resumeAll.waitFor({ timeout: 3000 })
+    await options.evaluate(() => {
+      document.body.dataset.access = 'yes'
+      document.body.dataset.delayRead = 'yes'
+      window.dispatchEvent(new Event('focus'))
+    })
+    await expect.poll(() => options.evaluate(() => document.body.dataset.reading)).toBe('yes')
+    if (action === 'cards') await cards.click()
+    else if (action === 'resume all') await resumeAll.click()
+    else await sites.filter({ hasText: 'first.example.test' }).getByRole('button').click()
+    const expected = action === 'cards' ? ['first.example.test', 'second.example.test'] : action === 'resume' ? ['second.example.test'] : []
+    const check = async () => {
+      expect(await cards.getAttribute('aria-checked')).toBe(String(action !== 'cards'))
+      expect(await sites.locator('span').allTextContents()).toEqual(expected)
+    }
+    await expect.poll(() => cards.isEnabled()).toBe(true)
+    await check()
+    await options.evaluate(() => window.dispatchEvent(new Event('release-read')))
+    await options.getByRole('button', { name: 'Upgrade', exact: true }).waitFor({ timeout: 2000 })
+    await check()
+  } finally {
+    await options.close()
+  }
+})
+
+it('blocks other changes during a pending Options write and allows retry after failure', async () => {
+  const options = await openOptionsWithPausedSites()
+  try {
+    const cards = options.getByRole('switch', { name: 'Suggest cards on checkout forms' })
+    const resumeAll = options.getByRole('button', { name: 'Resume all' })
+    await resumeAll.waitFor({ timeout: 3000 })
+    await options.evaluate(() => { document.body.dataset.rejectWrite = 'yes' })
+    await resumeAll.click()
+    await expect.poll(() => options.evaluate(() => document.body.dataset.writing)).toBe('yes')
+    expect(await cards.isDisabled()).toBe(true)
+    expect(await resumeAll.isDisabled()).toBe(true)
+    expect(await options.getByRole('button', { name: 'Resume', exact: true }).first().isDisabled()).toBe(true)
+    await options.evaluate(() => window.dispatchEvent(new Event('reject-write')))
+    await options.getByText('Could not resume the paused sites.').waitFor({ timeout: 2000 })
+    expect(await cards.isEnabled()).toBe(true)
+    await resumeAll.click()
+    await options.getByText('All paused sites were resumed.').waitFor({ timeout: 2000 })
+    expect(await options.getByText('Paused sites', { exact: true }).count()).toBe(0)
+  } finally {
+    await options.close()
+  }
+})
+
+it('refreshes website access on return to setup and ignores a late permission read', async () => {
+  const setup = await context.newPage()
+  try {
+    await setup.addInitScript(() => {
+      const runtime = chrome.runtime as unknown as { sendMessage: () => Promise<unknown> }
+      runtime.sendMessage = async () => ({ state: 'ready' })
+      const permissions = chrome.permissions as unknown as { contains: () => Promise<boolean> }
+      Object.assign(chrome.scripting, {
+        getRegisteredContentScripts: async () => [{ id: 'sesame-inline-button', matches: ['https://*/*'] }],
+      })
+      permissions.contains = async () => {
+        const { allowed, delay } = document.body.dataset
+        if (delay) await new Promise(resolve => window.addEventListener('release-read', resolve, { once: true }))
+        return !!allowed
+      }
+    })
+    await setup.goto(`chrome-extension://${new URL(worker.url()).host}/onboarding.html`)
+    const enable = setup.getByRole('button', { name: 'Enable on websites' })
+    await enable.waitFor({ timeout: 3000 })
+    await setup.evaluate(() => {
+      document.body.dataset.delay = 'yes'
+      window.dispatchEvent(new Event('focus'))
+      delete document.body.dataset.delay
+      document.body.dataset.allowed = 'yes'
+      window.dispatchEvent(new Event('focus'))
+    })
+    await setup.getByText('Sesame is ready', { exact: true }).waitFor({ timeout: 2000 })
+    await setup.evaluate(() => window.dispatchEvent(new Event('release-read')))
+    expect(await enable.count()).toBe(0)
+    await setup.evaluate(() => {
+      delete document.body.dataset.allowed
+      window.dispatchEvent(new Event('focus'))
+    })
+    await enable.waitFor({ timeout: 2000 })
+  } finally {
+    await setup.close()
+  }
+})
+
+it.each(['onboarding', 'options', 'popup'])('offers retry for an unregistered grant in %s without asking again', async view => {
+  const screen = await context.newPage()
+  try {
+    await screen.addInitScript(() => {
+      Object.assign(chrome.permissions, {
+        contains: async () => true,
+        getAll: async () => ({ origins: ['https://*/*'] }),
+        request: async () => { throw new Error('Already granted') },
+      })
+      Object.assign(chrome.scripting, { getRegisteredContentScripts: async () => [] })
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime)
+      Object.assign(chrome.runtime, {
+        sendMessage: async (message: { type: string }) => {
+          if (message.type === 'sesame:connect') return { state: 'ready' }
+          if (message.type === 'sesame:sync-inline-overlay') {
+            document.body.dataset.retried = 'yes'
+            return { enabled: false }
+          }
+          return send(message)
+        },
+      })
+    })
+    await screen.goto(`chrome-extension://${new URL(worker.url()).host}/${view}.html`)
+    const retry = screen.getByRole('button', { name: 'Try again', exact: true })
+    await retry.click({ timeout: 3000 })
+    await expect.poll(() => screen.evaluate(() => document.body.dataset.retried)).toBe('yes')
+    await screen.reload()
+    await retry.waitFor({ timeout: 3000 })
+    await screen.getByText('Sesame could not start the login button.', { exact: true }).waitFor({ timeout: 2000 })
+    await screen.evaluate(() => window.dispatchEvent(new Event('focus')))
+    expect(await screen.locator('body').innerText()).not.toMatch(/Sesame is ready|Click a login field|Available on login fields/)
+  } finally {
+    await screen.close()
+  }
+})
+
+it.each([
+  ['onboarding', 'revoked'],
+  ['options', 'revoked'],
+  ['popup', 'revoked'],
+  ['onboarding', 'unreadable'],
+])('recovers in %s when permission is %s during activation', async (view, outcome) => {
+  const screen = await context.newPage()
+  try {
+    await screen.addInitScript(reason => {
+      let granted = true
+      Object.assign(chrome.permissions, {
+        contains: async () => {
+          if (!granted && reason === 'unreadable') throw new Error('Permission unavailable')
+          return granted
+        },
+        getAll: async () => ({ origins: granted ? ['https://*/*'] : [] }),
+        request: async () => {
+          document.body.dataset.requested = 'yes'
+          granted = true
+          return true
+        },
+      })
+      Object.assign(chrome.scripting, { getRegisteredContentScripts: async () => [] })
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime)
+      Object.assign(chrome.runtime, {
+        sendMessage: async (message: { type: string }) => {
+          if (message.type === 'sesame:connect') return { state: 'ready' }
+          if (message.type === 'sesame:sync-inline-overlay') {
+            if (!document.body.dataset.requested) granted = false
+            return { enabled: true }
+          }
+          return send(message)
+        },
+      })
+    }, outcome)
+    await screen.goto(`chrome-extension://${new URL(worker.url()).host}/${view}.html`)
+    const retry = screen.getByRole('button', { name: 'Try again', exact: true })
+    await retry.click({ timeout: 3000 })
+    await expect.poll(() => retry.count(), { timeout: 1500 }).toBe(0)
+    expect(await screen.locator('body').innerText()).not.toMatch(/Website access is on|Sesame is ready|Click a login field|Available on login fields/)
+    expect(await screen.evaluate(() => document.body.dataset.requested)).toBeUndefined()
+    if (view === 'options') {
+      await screen.getByRole('switch', { name: 'Show Sesame on websites', checked: false }).click({ timeout: 2000 })
+    } else {
+      await screen.getByRole('button', { name: view === 'popup' ? 'Enable' : 'Enable on websites', exact: true }).click({ timeout: 2000 })
+    }
+    await expect.poll(() => screen.evaluate(() => document.body.dataset.requested)).toBe('yes')
+    await screen.getByText(/Sesame is ready|Click a login field|Available on login fields/).first().waitFor({ timeout: 2000 })
+  } finally {
+    await screen.close()
+  }
+})
+
+it('prevents a refresh during a pending popup retry', async () => {
+  const popup = await context.newPage()
+  try {
+    await popup.addInitScript(() => {
+      Object.assign(chrome.permissions, { contains: async () => true, getAll: async () => ({ origins: ['https://*/*'] }) })
+      Object.assign(chrome.scripting, { getRegisteredContentScripts: async () => [] })
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime)
+      Object.assign(chrome.runtime, {
+        sendMessage: async (message: { type: string }) => {
+          if (message.type !== 'sesame:sync-inline-overlay') return send(message)
+          document.body.dataset.pending = 'yes'
+          await new Promise(resolve => window.addEventListener('finish-retry', resolve, { once: true }))
+          return { enabled: true }
+        },
+      })
+    })
+    await popup.goto(`chrome-extension://${new URL(worker.url()).host}/popup.html`)
+    const refresh = popup.getByRole('button', { name: /check desktop connection and page again/i })
+    await expect.poll(() => refresh.isEnabled()).toBe(true)
+    await popup.getByRole('button', { name: 'Try again', exact: true }).click({ timeout: 3000 })
+    await expect.poll(() => popup.evaluate(() => document.body.dataset.pending)).toBe('yes')
+    expect(await refresh.isDisabled()).toBe(true)
+    await popup.evaluate(() => window.dispatchEvent(new Event('finish-retry')))
+    await popup.getByText('Available on login fields').waitFor({ timeout: 2000 })
+    expect(await refresh.isEnabled()).toBe(true)
+  } finally {
+    await popup.close()
+  }
+})
+
+it.each([false, true])('discards a stale site pause of %s after the user changes it', async paused => {
+  const popup = await context.newPage()
+  try {
+    await popup.addInitScript(initial => {
+      const origin = 'https://login.example.test'
+      let saved = initial
+      Object.assign(chrome.tabs, { query: async () => [{ id: 8, url: origin + '/login' }] })
+      Object.assign(chrome.permissions, { getAll: async () => ({ origins: ['https://*/*'] }) })
+      Object.assign(chrome.storage.local, {
+        get: async () => ({ inlineSettingsV1: { pausedOrigins: saved ? [origin] : [] } }),
+        set: async (data: { inlineSettingsV1: { pausedOrigins: string[] } }) => {
+          saved = data.inlineSettingsV1.pausedOrigins.includes(origin)
+          document.body.dataset.saved = String(saved)
+        },
+      })
+      Object.assign(chrome.scripting, {
+        executeScript: async () => [],
+        getRegisteredContentScripts: async () => {
+          if (document.body.dataset.delay) {
+            document.body.dataset.reading = 'yes'
+            await new Promise(resolve => window.addEventListener('release-read', resolve, { once: true }))
+          }
+          return [{ id: 'sesame-inline-button', matches: ['https://*/*'] }]
+        },
+      })
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime)
+      Object.assign(chrome.runtime, {
+        sendMessage: async (message: { type: string }) => {
+          if (message.type === 'sesame:inspect-surfaces') return { state: 'ready' }
+          if (message.type === 'sesame:sync-inline-overlay') return { enabled: true }
+          return send(message)
+        },
+      })
+    }, paused)
+    await popup.goto(`chrome-extension://${new URL(worker.url()).host}/popup.html`)
+    const refresh = popup.getByRole('button', { name: /check desktop connection and page again/i })
+    await expect.poll(() => refresh.isEnabled()).toBe(true)
+    await popup.evaluate(() => { document.body.dataset.delay = 'yes' })
+    await refresh.click()
+    await expect.poll(() => popup.evaluate(() => document.body.dataset.reading)).toBe('yes')
+    await popup.getByRole('button', { name: paused ? 'Resume' : 'Pause here' }).click({ timeout: 2000 })
+    await expect.poll(() => popup.evaluate(() => document.body.dataset.saved)).toBe(String(!paused))
+    await popup.evaluate(() => window.dispatchEvent(new Event('release-read')))
+    await expect.poll(() => refresh.isEnabled()).toBe(true)
+    expect(await popup.getByRole('button', { name: paused ? 'Pause here' : 'Resume' }).count()).toBe(1)
+  } finally {
+    await popup.close()
+  }
+})
+
+it('allows retry when website access is granted but registration fails', async () => {
+  const setup = await context.newPage()
+  try {
+    await setup.addInitScript(() => {
+      const runtime = chrome.runtime as unknown as { sendMessage: (message: {type: string}) => Promise<unknown> }
+      runtime.sendMessage = async message => {
+        if (message.type === 'sesame:connect') return { state: 'ready' }
+        const enabled = !!document.body.dataset.retried
+        document.body.dataset.retried = 'yes'
+        return { enabled }
+      }
+      const permissions = chrome.permissions as unknown as { contains: () => Promise<boolean>; request: () => Promise<boolean> }
+      permissions.contains = async () => !!document.body.dataset.allowed
+      permissions.request = async () => {
+        if (document.body.dataset.allowed) throw new Error('Already granted')
+        document.body.dataset.allowed = 'yes'
+        return true
+      }
+    })
+    await setup.goto(`chrome-extension://${new URL(worker.url()).host}/onboarding.html`)
+    await setup.getByRole('button', { name: 'Enable on websites' }).click({ timeout: 3000 })
+    const retry = setup.getByRole('button', { name: 'Try again' })
+    await retry.waitFor({ timeout: 2000 })
+    expect(await setup.getByText('Sesame is ready', { exact: true }).count()).toBe(0)
+    await retry.click()
+    await setup.getByText('Sesame is ready', { exact: true }).waitFor({ timeout: 2000 })
+  } finally {
+    await setup.close()
+  }
+})
+
 it.each(['reply', 'disconnect'])('rechecks after pairing while an earlier check awaits a %s', async (outcome) => {
   const options = await context.newPage()
   try {
@@ -861,7 +1236,9 @@ it('stores nonextractable profile keys only after a desktop proof and matching c
     expect(await inspectProfile(options)).toBe(false)
     await options.getByRole('button', { name: 'Cancel', exact: true }).click()
     expect(await inspectProfile(options)).toBe(false)
+    await options.getByText(/Pairing cancelled/).waitFor({ timeout: 3000 })
     await begin.click()
+    expect(await options.getByText(/Pairing cancelled/).count()).toBe(0)
     await match.click({ timeout: 5000 })
     await options.getByText('This profile is paired.').waitFor({ timeout: 5000 })
     await options.reload()
@@ -1323,6 +1700,43 @@ describe('extension browser suite', () => {
       expiry: '12/2030',
       securityCode: approvedCard.securityCode,
     })
+  })
+
+  it('restores a page missed by registration and preserves dismissal on repeated activation', async () => {
+    const settings = await context.newPage()
+    const current = await context.newPage()
+    try {
+      await settings.goto(`chrome-extension://${new URL(worker.url()).host}/options.html`)
+      const activate = () => settings.evaluate(() => chrome.runtime.sendMessage({ type: 'sesame:sync-inline-overlay' }))
+      await worker.evaluate(async id => chrome.scripting.unregisterContentScripts({ ids: [id] }), inlineScriptId)
+      await current.goto(`${tlsOrigin}/login`)
+      await current.locator('#username').focus()
+      const host = current.locator('[id^="sesame-overlay-"]')
+      const id = await findTabId(current.url())
+      await worker.evaluate(async tabId => {
+        await chrome.scripting.executeScript({
+          target: { tabId },
+          func: () => chrome.runtime.sendMessage({ type: 'sesame:inline-policy' }),
+        })
+      }, id)
+      await host.waitFor({ timeout: 2000 })
+      await current.keyboard.press('Escape')
+      await host.waitFor({ state: 'hidden', timeout: 1500 })
+      expect(await activate()).toEqual({ enabled: true })
+      await current.locator('#password').focus()
+      await host.waitFor({ timeout: 2000 })
+      await current.keyboard.press('Escape')
+      await host.waitFor({ state: 'hidden', timeout: 1500 })
+      await current.evaluate(() => { document.querySelector('[id^="sesame-overlay-"]')?.setAttribute('data-original', 'yes') })
+      expect(await activate()).toEqual({ enabled: true })
+      await waitForInlineRegistration()
+      expect(await host.getAttribute('data-original', { timeout: 1000 })).toBe('yes')
+      expect(await host.isVisible()).toBe(false)
+    } finally {
+      await settings.evaluate(() => chrome.runtime.sendMessage({ type: 'sesame:sync-inline-overlay' }))
+      await settings.close()
+      await current.close()
+    }
   })
 
   it('detaches the inline overlay when the site is paused', async () => {
@@ -1899,6 +2313,9 @@ describe('extension browser suite', () => {
     ).toMatch(/Sesame desktop app not found/)
     await popup.evaluate(() => {
       const permissions = chrome.permissions as { getAll: () => Promise<{ origins?: string[] }> }
+      Object.assign(chrome.scripting, {
+        getRegisteredContentScripts: async () => [{ id: 'sesame-inline-button', matches: ['https://*/*'] }],
+      })
       permissions.getAll = async () => ({ origins: ['https://*/*'] })
     })
     await recheckPopup(popup)
@@ -1962,6 +2379,9 @@ describe('extension browser suite', () => {
           ? { state: 'ready', capabilities: { desktopAvailable: true }, diagnostic: { code: 'connected' } }
           : undefined
         const permissions = chrome.permissions as unknown as { contains: () => Promise<boolean> }
+        Object.assign(chrome.scripting, {
+          getRegisteredContentScripts: async () => [{ id: 'sesame-inline-button', matches: ['https://*/*'] }],
+        })
         permissions.contains = async () => permissionGranted
       }, granted)
       await onboarding.goto(`chrome-extension://${extensionId}/onboarding.html`)
@@ -1983,6 +2403,85 @@ describe('extension browser suite', () => {
       await onboarding.close()
     }
   }, 30000)
+
+  it.each(['reply', 'disconnect'])('refreshes setup after returning during an earlier connection check with a late %s', async (outcome) => {
+    const setup = await context.newPage()
+    try {
+      await setup.goto(`chrome-extension://${new URL(worker.url()).host}/onboarding.html`)
+      const check = setup.getByRole('button', { name: 'Check again' })
+      await check.waitFor({ timeout: 5000 })
+      await setup.evaluate((outcome) => {
+        let calls = 0
+        const runtime = chrome.runtime as unknown as { sendMessage: () => Promise<unknown> }
+        runtime.sendMessage = async () => {
+          document.body.dataset.checks = String(++calls)
+          if (calls > 1) return { state: 'ready' }
+          await new Promise<void>(resolve => window.addEventListener('finish-check', () => resolve(), { once: true }))
+          if (outcome === 'disconnect') throw new Error('Disconnected')
+          return { state: 'unavailable', diagnostic: { code: 'pairing-required' } }
+        }
+      }, outcome)
+      await check.click()
+      await setup.getByRole('button', { name: 'Checking…' }).waitFor({ timeout: 3000 })
+      await setup.evaluate(() => {
+        window.dispatchEvent(new Event('focus'))
+        window.dispatchEvent(new Event('focus'))
+        window.dispatchEvent(new Event('finish-check'))
+      })
+      await setup.getByRole('heading', { name: /Sesame is (ready|connected)/ }).waitFor({ timeout: 3000 })
+      expect(await setup.evaluate(() => document.body.dataset.checks)).toBe('2')
+      expect(await setup.getByText('Sesame is still not connected.').count()).toBe(0)
+    } finally {
+      await setup.close()
+    }
+  }, 15000)
+
+  it('opens pairing settings only on request and rechecks when setup regains focus', async () => {
+    const setup = await context.newPage()
+    try {
+      await setup.addInitScript(() => {
+        let fail = true
+        const options = chrome.runtime.openOptionsPage.bind(chrome.runtime)
+        chrome.runtime.openOptionsPage = async () => {
+          if (fail) {
+            fail = false
+            throw new Error('Options unavailable')
+          }
+          await options()
+        }
+        const runtime = chrome.runtime as unknown as { sendMessage: () => Promise<unknown> }
+        runtime.sendMessage = async () => document.body?.dataset.connected
+          ? { state: 'ready' }
+          : { state: 'unavailable', diagnostic: { code: 'pairing-required' } }
+      })
+      const base = `chrome-extension://${new URL(worker.url()).host}`
+      await setup.goto(`${base}/onboarding.html`)
+      const open = setup.getByRole('button', { name: 'Open pairing settings' })
+      await open.waitFor({ timeout: 5000 })
+      expect(await setup.getByRole('link', { name: 'Download Sesame' }).count()).toBe(0)
+      expect(await setup.getByRole('button', { name: 'Enable on websites' }).count()).toBe(0)
+      await open.click()
+      await setup.getByText('Open Sesame from your browser extensions menu and choose Options.').waitFor({ timeout: 3000 })
+      await open.click()
+      await expect.poll(() => context.pages().some(page => page.url() === `${base}/options.html`)).toBe(true)
+      const options = context.pages().find(page => page.url() === `${base}/options.html`)!
+      try {
+        await options.getByRole('button', { name: 'Pair with desktop' }).waitFor({ timeout: 5000 })
+        expect(await options.getByRole('button', { name: 'Codes match' }).count()).toBe(0)
+        await setup.evaluate(() => window.dispatchEvent(new Event('focus')))
+        await open.waitFor({ timeout: 3000 })
+        await setup.evaluate(() => { document.body.dataset.connected = 'yes' })
+        await setup.evaluate(() => window.dispatchEvent(new Event('focus')))
+        await setup.getByRole('heading', { name: /Sesame is (ready|connected)/ }).waitFor({ timeout: 5000 })
+        expect(await open.count()).toBe(0)
+        expect(await setup.getByRole('status').count()).toBe(0)
+      } finally {
+        await options.close()
+      }
+    } finally {
+      await setup.close()
+    }
+  }, 25000)
 
   it('rechecks the desktop connection from onboarding and keeps the not-ready state', async () => {
     const extensionId = new URL(worker.url()).host
@@ -2162,6 +2661,31 @@ describe('extension browser suite', () => {
     ).toBeGreaterThanOrEqual(24)
     await popup.close()
   }, 20000)
+
+  it('shows only shortcut recovery when the browser still refuses inspection', async () => {
+    const popup = await openReadyPopup(new URL(worker.url()).host, 42, 'https://example.test/login')
+    try {
+      await popup.evaluate(() => {
+        let first = true
+        const runtime = chrome.runtime as unknown as { sendMessage: (message: { type: string }) => Promise<unknown> }
+        runtime.sendMessage = async ({ type }) => {
+          if (type === 'sesame:connect') return { state: 'ready' }
+          if (type === 'sesame:inspect-surfaces') return { state: 'restricted', code: 'page-restricted' }
+          if (type !== 'sesame:last-fill-result') return {}
+          const code = first ? 'shortcut-blocked' : 'approval-declined'
+          first = false
+          return { state: 'missed', result: { state: 'unavailable', code } }
+        }
+      })
+      await recheckPopup(popup)
+      expect(await popup.locator('main').innerText()).toContain('Open the login in a new tab')
+      expect(await popup.getByRole('button', { name: 'Fill login' }).count()).toBe(0)
+      await recheckPopup(popup)
+      expect(await popup.locator('.fill-feedback').count()).toBe(0)
+    } finally {
+      await popup.close()
+    }
+  })
 
   it('reports a desktop decline when the fill approval is cancelled', async () => {
     const extensionId = new URL(worker.url()).host
@@ -2369,6 +2893,201 @@ describe('extension browser suite', () => {
       await current.emulateMedia({ reducedMotion: null })
     }
   }, 15000)
+
+  it('keeps the inline prompt beside a field between stacked controls in a tall form', async () => {
+    await withArmedLoginOverlay(async (current) => {
+      await current.addStyleTag({ content: `
+        form { margin: 110px auto 0; width: 300px; height: 420px }
+        form > * { box-sizing: border-box; display: block; width: 100%; margin: 0; height: 36px }
+      ` })
+      const field = current.locator('#username')
+      const host = current.locator('[id^="sesame-overlay-"]')
+      const bounds = (await field.boundingBox())!
+      await expect.poll(async () => {
+        const box = (await host.boundingBox())!
+        return box.x >= bounds.x + bounds.width && box.x - bounds.x - bounds.width < 12
+          && Math.abs(box.y + box.height / 2 - bounds.y - bounds.height / 2) < 2
+      }, { timeout: 1500 }).toBe(true)
+      await expectFillsAfterRecovery(current)
+    })
+  })
+
+  it('keeps the inline prompt above a small link even when it moves under the prompt', async () => {
+    const current = await openFreshFixture('/login')
+    try {
+      await current.setViewportSize({ width: 360, height: 640 })
+      await current.addStyleTag({ content: `
+        form { margin: 150px 0 0; height: 350px }
+        form > * { display: block; margin: 0; box-sizing: border-box; width: 100%; height: 36px }
+        h1, label { display: none }
+        #password { margin-top: 85px }
+      ` })
+      const field = current.locator('#username')
+      await field.focus()
+      const host = current.locator('[id^="sesame-overlay-"]')
+      await host.waitFor()
+      const bounds = (await field.boundingBox())!
+      expect((await host.boundingBox())!.y).toBeGreaterThan(bounds.y + bounds.height)
+      await current.evaluate(() => {
+        const link = document.createElement('a')
+        link.href = '#help'
+        link.textContent = '?'
+        link.style.cssText = 'position:fixed;left:42px;top:201px;width:14px;height:20px'
+        document.body.append(link)
+      })
+      await expect.poll(async () => {
+        const box = (await host.boundingBox())!
+        return bounds.y - box.y - box.height
+      }, { timeout: 1500 }).toBeCloseTo(5, 0)
+      expect(await current.evaluate(() => document.elementFromPoint(49, 210)?.tagName)).toBe('A')
+    } finally {
+      await current.close()
+    }
+  })
+
+  it('follows a moving form even when its size never changes', async () => {
+    const current = await openFreshFixture('/login')
+    try {
+      await current.setViewportSize({ width: 900, height: 800 })
+      await current.addStyleTag({ content: 'form { margin-top: 100px; transition: transform 300ms linear }' })
+      const field = current.locator('#password')
+      await field.focus()
+      const host = current.locator('[id^="sesame-overlay-"]')
+      await host.waitFor({ timeout: 2000 })
+      const start = (await host.boundingBox())!
+      await current.locator('form').evaluate(async form => {
+        form.style.transform = 'translateY(350px)'
+        await Promise.all(form.getAnimations().map(animation => animation.finished))
+      })
+      await expect.poll(async () => Math.round((await host.boundingBox())!.y - start.y), { timeout: 1500 }).toBe(350)
+      await current.keyboard.press('Escape')
+      await current.locator('form').evaluate(form => { form.style.transform = '' })
+      await host.waitFor({ state: 'hidden', timeout: 1500 })
+    } finally {
+      await current.close()
+    }
+  })
+
+  it('tracks the inline prompt through a layout shift, nested scrolling and dismissal', async () => {
+    const current = await openFreshFixture('/login')
+    try {
+      await current.addStyleTag({ content: `
+        body { margin: 80px; width: 450px; height: 180px; overflow: auto }
+        form { height: 130px; overflow: auto }
+        form > * { display: block; margin: 0; width: 230px; height: 32px }
+        h1, label { display: none }
+        #password { margin-top: 350px }
+      ` })
+      await current.locator('#username').focus()
+      const host = current.locator('[id^="sesame-overlay-"]')
+      await host.waitFor()
+      await current.locator('form').evaluate(form => { form.style.marginLeft = '60px' })
+      await expect.poll(async () => (await host.boundingBox())?.x, { timeout: 1500 }).toBe(140)
+      await current.locator('form').evaluate(form => { form.scrollTop = 90 })
+      await host.waitFor({ state: 'hidden', timeout: 1500 })
+      await current.locator('form').evaluate(form => { form.scrollTop = 0 })
+      await host.waitFor({ timeout: 1500 })
+      await current.keyboard.press('Escape')
+      await current.locator('form').evaluate(form => { form.style.marginLeft = '20px' })
+      await host.waitFor({ state: 'hidden', timeout: 1500 })
+    } finally {
+      await current.close()
+    }
+  })
+
+  it('moves the inline prompt clear of headings and alerts on a narrow page', async () => {
+    const current = await openFreshFixture('/login')
+    try {
+      await current.setViewportSize({ width: 360, height: 640 })
+      await current.addStyleTag({ content: `
+        form { margin-top: 100px }
+        form > * { box-sizing: border-box; display: block; width: 100%; margin: 0; height: 36px }
+      ` })
+      await current.locator('#username').focus()
+      const host = current.locator('[id^="sesame-overlay-"]')
+      await host.waitFor()
+      const heading = (await current.locator('h1').boundingBox())!
+      await expect.poll(async () => {
+        const box = (await host.boundingBox())!
+        return box.y + box.height <= heading.y
+      }, { timeout: 1500 }).toBe(true)
+      await current.locator('#password').focus()
+      await current.evaluate(() => {
+        const error = document.createElement('span')
+        error.role = 'alert'
+        error.textContent = 'Check your email address'
+        document.querySelector('form')!.append(error)
+      })
+      const alert = (await current.getByRole('alert').boundingBox())!
+      await expect.poll(async () => (await host.boundingBox())?.y, { timeout: 1500 })
+        .toBeGreaterThanOrEqual(alert.y + alert.height)
+    } finally {
+      await current.close()
+    }
+  })
+
+  it.each(['visibility: hidden', 'visibility: collapse', 'opacity: 0', 'parent opacity'])('uses the space of an invisible control with %s until it returns', async hidden => {
+    const current = await openFreshFixture('/login')
+    try {
+      await current.setViewportSize({ width: 360, height: 240 })
+      await current.addStyleTag({ content: `
+        form { width: 344px }
+        form > * { box-sizing: border-box; display: block; width: 100%; margin: 0 }
+        h1, label { display: none }
+        #username, #signin { width: 100%; height: 80px }
+        #password { height: 40px }
+      ` })
+      await current.locator('#signin').evaluate(button => {
+        const wrapper = document.createElement('div')
+        button.replaceWith(wrapper)
+        wrapper.append(button)
+      })
+      await current.locator('#password').focus()
+      const host = current.locator('[id^="sesame-overlay-"]')
+      await host.waitFor({ state: 'attached', timeout: 1500 })
+      await host.waitFor({ state: 'hidden', timeout: 1500 })
+      const control = current.locator(hidden === 'parent opacity' ? 'form > div' : '#signin')
+      await control.evaluate((element, css) => { element.style.cssText = css }, hidden === 'parent opacity' ? 'opacity: 0' : hidden)
+      await host.waitFor({ timeout: 1500 })
+      const password = (await current.locator('#password').boundingBox())!
+      expect((await host.boundingBox())!.y).toBeCloseTo(password.y + password.height + 5, 0)
+      await control.evaluate(element => { element.style.cssText = 'opacity: 0.1' })
+      await host.waitFor({ state: 'hidden', timeout: 1500 })
+    } finally {
+      await current.close()
+    }
+  })
+
+  it('uses the free end of a field and hides the inline prompt only when no space remains', async () => {
+    const current = await openFreshFixture('/login')
+    try {
+      await current.setViewportSize({ width: 360, height: 240 })
+      await current.addStyleTag({ content: `
+        form { width: 344px }
+        form > * { box-sizing: border-box; display: block; width: 100%; margin: 0 }
+        h1, label { display: none }
+        #username, #signin { height: 80px }
+        #password { height: 40px }
+        #signin { width: 84px }
+      ` })
+      await current.locator('#password').focus()
+      const host = current.locator('[id^="sesame-overlay-"]')
+      await host.waitFor({ timeout: 1500 })
+      const prompt = (await host.boundingBox())!
+      const button = (await current.locator('#signin').boundingBox())!
+      expect(prompt.x).toBeGreaterThan(button.x + button.width)
+      expect(prompt.y).toBeCloseTo(button.y + 5, 0)
+      expect(prompt.x + prompt.width).toBeLessThanOrEqual(352)
+      await current.locator('#signin').evaluate(button => { button.style.width = '100%' })
+      await host.waitFor({ state: 'hidden', timeout: 1500 })
+      expect(await callBridge(current, 'sesameShowFillStatus', { state: 'unavailable', code: 'cancelled' })).toBe(false)
+      await current.setViewportSize({ width: 900, height: 240 })
+      await host.waitFor({ timeout: 1500 })
+      expect((await host.boundingBox())!.x).toBeGreaterThan(352)
+    } finally {
+      await current.close()
+    }
+  })
 
   it('keeps the confirmation near a crowded sign-in form and clear of its controls', async () => {
     const current = await openFreshFixture('/login')

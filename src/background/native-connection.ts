@@ -233,11 +233,12 @@ async function connectLaunchingDesktop(
   const connection = { timeoutMs: options.timeoutMs ?? defaultTimeoutMs, signal: options.signal }
   const first = await send(connection)
   if (first.ok || options.signal?.aborted) return first
-  if (!first.retryAfterUnlock && first.code !== 'desktop-unavailable') return first
+  const waitingForUnlock = first.retryAfterUnlock === true
+  if (!waitingForUnlock && first.code !== 'desktop-unavailable') return first
   const activated = await openDesktop(browser, { signal: options.signal })
   if (options.signal?.aborted) return { ok: false, code: 'cancelled' }
-  if (!activated.ok) return first
-  const failure = await waitForDesktopAfterLaunch(browser, options, first.retryAfterUnlock === true)
+  if (!activated.ok && !(waitingForUnlock && activated.code === 'desktop-launch-failed')) return first
+  const failure = await waitForDesktopAfterLaunch(browser, options, waitingForUnlock)
   if (failure) return failure
   return send(connection)
 }

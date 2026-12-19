@@ -6,9 +6,10 @@ so the browser's **Load unpacked** dialog cannot select it.
 - Chrome: select `dist/chrome`
 - Edge: select `dist/edge`
 
-The selected directory must contain `manifest.json`, `background.js`,
-`popup.html`, and the `icons` directory. If those files are missing, the build
-output is not present or is stale.
+The folder must contain `manifest.json`, `popup.html`, the `icons` directory
+and the script named by `background.service_worker` in the manifest. Local
+builds use `background.js`. The Chromium ZIP can include the version in that
+filename.
 
 A released build is also on the GitHub releases page as
 `sesame-extension-<version>-chromium.zip`. Unzip it and select the unzipped

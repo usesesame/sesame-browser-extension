@@ -2,7 +2,7 @@
   "name": "@sesame/extension",
   "private": true,
   "license": "AGPL-3.0-or-later",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "type": "module",
   "shippedBuilds": [
     "app-chrome",

@@ -193,6 +193,13 @@ test('every document that lists the browser contracts reaches the highest vendor
   }
 })
 
+test('manual updates reload Sesame in the paired profile', () => {
+  const install = read('README.md').split('## Install\n')[1].split('\n## ')[0].replace(/\s+/g, ' ')
+  assert.match(install, /Chrome Web Store.*for automatic updates/)
+  assert.match(install, /close the browser.*same folder.*same (?:browser )?profile/)
+  assert.match(install.replaceAll('**', ''), /On the extensions page, choose Reload next to Sesame\./)
+})
+
 test('the documents agree with the README on the supported platforms', () => {
   const readme = read('README.md')
   const platforms = ['Windows', 'Linux']

@@ -1,5 +1,6 @@
 // Closed shadow root; never reads field values or submits.
 import { clearLoginTarget, isFillFocus, isLoginTarget } from './field-writer'
+import { overlayPlacement } from './overlay-placement'
 import { OVERLAY_TOKEN_CSS } from './overlay-tokens'
 import {
   clearIdentityFillAnchor,
@@ -261,6 +262,18 @@ export function attachInlineButton(options: OverlayOptions): () => void {
   let capabilityAt = 0
   let confirmation: { timer: ReturnType<typeof setTimeout>; position: PromptPosition } | undefined
   let connectionRefreshTimer: ReturnType<typeof setTimeout> | undefined
+  let clipped = false
+  let hiddenForSpace = false
+  let layoutFrame: number | undefined
+  let lastBounds: DOMRect | undefined
+  let layoutChanged = false
+  const sizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(positionOverlay)
+  const fieldObserver = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(entries => {
+    const entry = entries[entries.length - 1]
+    if (!entry || entry.target !== anchorField) return
+    clipped = !entry.isIntersecting
+    positionOverlay()
+  })
   const releaseGate = createReleaseGate(renderState)
   let releasing = false
 
@@ -270,7 +283,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     document.getElementById(hostId)?.remove()
     host = document.createElement('div')
     host.id = hostId
-    host.style.cssText = 'all:initial;position:absolute;z-index:2147483647;display:none;'
+    host.style.cssText = 'all:initial;position:fixed;width:max-content;z-index:2147483647;display:none;'
     const shadow = host.attachShadow({ mode: 'closed' })
     // Built from DOM nodes, never parsed from a string.
     const style = document.createElement('style')
@@ -402,7 +415,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     status.textContent = text
     renderState()
     positionOverlay()
-    return true
+    return !hiddenForSpace
   }
 
   function showOverlay(anchor: SafeAnchor) {
@@ -410,6 +423,15 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     resetConfirmation()
     const plan = anchor.plan
     ensureOverlay()
+    if (anchor.field !== anchorField && host) {
+      clipped = false
+      fieldObserver?.disconnect()
+      fieldObserver?.observe(anchor.field)
+      sizeObserver?.disconnect()
+      sizeObserver?.observe(host)
+      sizeObserver?.observe(anchor.field)
+      if (anchor.field.form) sizeObserver?.observe(anchor.field.form)
+    }
     anchorField = anchor.field
     shownKind = plan.kind
     cardMode = plan.kind === 'card'
@@ -425,11 +447,22 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     releaseGate.rearm()
     renderState()
     positionOverlay()
+    trackAnchor()
     void refreshCapability()
   }
 
+  function stopTracking() {
+    if (layoutFrame !== undefined) window.cancelAnimationFrame(layoutFrame)
+    layoutFrame = undefined
+    lastBounds = undefined
+    layoutChanged = false
+  }
+
   function hideOverlay() {
+    stopTracking()
     resetConfirmation()
+    fieldObserver?.disconnect()
+    sizeObserver?.disconnect()
     if (host) host.style.display = 'none'
     if (connectionRefreshTimer !== undefined) {
       clearTimeout(connectionRefreshTimer)
@@ -447,29 +480,37 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     hideOverlay()
   }
 
+  function schedulePosition() {
+    layoutChanged = true
+  }
+
+  function trackAnchor() {
+    if (!anchorField || stopped || layoutFrame !== undefined) return
+    layoutFrame = window.requestAnimationFrame(() => {
+      layoutFrame = undefined
+      if (!anchorField || stopped) return
+      const bounds = anchorField.getBoundingClientRect()
+      if (layoutChanged || bounds.x !== lastBounds?.x || bounds.y !== lastBounds?.y) {
+        layoutChanged = false
+        lastBounds = bounds
+        positionOverlay()
+      }
+      trackAnchor()
+    })
+  }
+
   function positionOverlay() {
-    if (!host || !anchorField) return
-    const bounds = anchorField.getBoundingClientRect()
-    const gap = 5
-    const margin = 8
-    const width = host.offsetWidth
-    const height = host.offsetHeight
-    const center = confirmation?.position.center ?? width / 2
-    const left = Math.max(margin, Math.min(bounds.left + center - width / 2, window.innerWidth - width - margin))
-    const above = bounds.top - height - gap
-    const below = bounds.bottom + gap
-    const fits = (y: number) => y >= margin && y + height <= window.innerHeight - margin
-    let top = fits(below) ? below : above
-    if ((confirmation || isLoginPrompt()) && width > 0 && height > 0) {
-      const form = formOf(anchorField)?.getBoundingClientRect()
-      const preferAbove = confirmation?.position.above ?? !fits(below)
-      const candidates = preferAbove ? [above, below] : [below, above]
-      if (form) candidates.splice(1, 0, form.bottom + gap, form.top - height - gap)
-      top = candidates.find((y) => fits(y) && !coversControl(left, y, width, height))
-        ?? Math.min(top, window.innerHeight - height - margin)
+    if (!host || !anchorField || stopped) return
+    const point = clipped ? undefined : overlayPlacement(anchorField, host, confirmation?.position)
+    const hide = point === undefined
+    if (hiddenForSpace !== hide) {
+      hiddenForSpace = hide
+      host.style.visibility = hide ? 'hidden' : ''
+      releaseGate.invalidate()
     }
-    host.style.top = `${window.scrollY + Math.max(margin, top)}px`
-    host.style.left = `${window.scrollX + left}px`
+    if (!point) return
+    host.style.top = `${point.top}px`
+    host.style.left = `${point.left}px`
   }
 
   function actionLabel(readyLabel: string, lockedLabel: string, offlineLabel: string): string {
@@ -589,7 +630,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
   }
 
   async function refuseRelease(event: MouseEvent): Promise<boolean> {
-    if (releasing) return true
+    if (releasing || hiddenForSpace) return true
     if (releaseGate.allowsClick(event)) {
       releasing = true
       let visible = false
@@ -598,7 +639,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
       } finally {
         releasing = false
       }
-      if (visible) return false
+      if (visible && !hiddenForSpace) return false
     }
     if (status) status.textContent = RELEASE_BLOCKED_MESSAGE
     releaseGate.invalidate()
@@ -758,6 +799,8 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     ) {
       if (records.some((record) => record.type === 'childList')) observePageRoots()
       refreshFocusedField()
+    } else if (records.some(record => record.target !== host)) {
+      schedulePosition()
     }
   })
   const observedRoots = new WeakSet<Node>()
@@ -799,19 +842,26 @@ export function attachInlineButton(options: OverlayOptions): () => void {
   document.addEventListener('input', onInput, true)
   document.addEventListener('focusout', onFocusOut, true)
   document.addEventListener('keydown', onKeyDown, true)
-  window.addEventListener('resize', positionOverlay)
-  window.addEventListener('scroll', positionOverlay, true)
+  window.addEventListener('resize', schedulePosition)
+  window.addEventListener('scroll', schedulePosition, true)
+  window.visualViewport?.addEventListener('resize', schedulePosition)
+  window.visualViewport?.addEventListener('scroll', schedulePosition)
   refreshFocusedField()
 
   return () => {
     stopped = true
+    stopTracking()
+    sizeObserver?.disconnect()
+    fieldObserver?.disconnect()
     pageObserver.disconnect()
     document.removeEventListener('focusin', onFocusIn, true)
     document.removeEventListener('input', onInput, true)
     document.removeEventListener('focusout', onFocusOut, true)
     document.removeEventListener('keydown', onKeyDown, true)
-    window.removeEventListener('resize', positionOverlay)
-    window.removeEventListener('scroll', positionOverlay, true)
+    window.removeEventListener('resize', schedulePosition)
+    window.removeEventListener('scroll', schedulePosition, true)
+    window.visualViewport?.removeEventListener('resize', schedulePosition)
+    window.visualViewport?.removeEventListener('scroll', schedulePosition)
     resetConfirmation()
     if (connectionRefreshTimer !== undefined) clearTimeout(connectionRefreshTimer)
     releaseGate.destroy()
@@ -834,15 +884,6 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     status = null
     anchorField = null
   }
-}
-
-function coversControl(left: number, top: number, width: number, height: number): boolean {
-  for (const x of [left + 2, left + width / 2, left + width - 2]) {
-    for (const y of [top + 2, top + height / 2, top + height - 2]) {
-      if (document.elementFromPoint(x, y)?.closest('label, input, select, textarea, button, a, [role="button"]')) return true
-    }
-  }
-  return false
 }
 
 function focusedInput(): HTMLInputElement | null {
