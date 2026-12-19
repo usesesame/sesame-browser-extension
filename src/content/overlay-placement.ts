@@ -1,3 +1,5 @@
+import { isVisibleElement } from '../shared/dom'
+
 type Box = Pick<DOMRect, 'top' | 'left' | 'right' | 'bottom'>
 type Position = { left: number; top: number }
 
@@ -10,6 +12,11 @@ const OBSTACLES = [
   'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'legend',
 ].join(',')
 
+function visibleControl(element: Element): boolean {
+  if (element.checkVisibility) return element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+  return !(element instanceof HTMLElement) || isVisibleElement(element)
+}
+
 function nearbyControls(field: HTMLInputElement, area: Box): Box[] {
   const controls: Box[] = []
   let root = field.getRootNode()
@@ -17,8 +24,10 @@ function nearbyControls(field: HTMLInputElement, area: Box): Box[] {
     for (const element of root.querySelectorAll(OBSTACLES)) {
       if (element === field) continue
       for (const rect of element.getClientRects()) {
-        if (rect.width && rect.height && rect.right > area.left && rect.left < area.right
-          && rect.bottom > area.top && rect.top < area.bottom) controls.push(rect)
+        if (!rect.width || !rect.height || rect.right <= area.left || rect.left >= area.right
+          || rect.bottom <= area.top || rect.top >= area.bottom) continue
+        if (!visibleControl(element)) break
+        controls.push(rect)
       }
     }
     if (!(root instanceof ShadowRoot)) break

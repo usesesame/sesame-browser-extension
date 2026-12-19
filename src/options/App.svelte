@@ -3,7 +3,7 @@
   import {
     activateInlineButton, inlineButtonRegistered, clearPausedSites, GLOBAL_HTTPS_PATTERN, inlinePermissionMode, loadInlineSettings,
     removeAllInlinePermissions, removeLegacySitePermissions, setSitePaused,
-    setCardSuggestionsEnabled,
+    setCardSuggestionsEnabled, type InlineSettings,
   } from '../permissions/inline-access'
   import { safeDiagnosticText } from '../protocol/diagnostics'
   import { desktopStateFromResponse, needsPairing, type DesktopState } from '../onboarding/readiness'
@@ -87,6 +87,7 @@
   }
 
   let settingsRevision = 0
+  let preferencesRevision = 0
   let pairedHere = false
   let accessMessage = ''
   let activationFailed = false
@@ -179,8 +180,15 @@
     }
   }
 
+  function applyPreferences(settings: InlineSettings) {
+    pausedOrigins = settings.pausedOrigins
+    cardSuggestionsEnabled = settings.cardSuggestionsEnabled
+    preferencesRevision++
+  }
+
   async function refresh() {
     const revision = ++settingsRevision
+    const preferencesAtStart = preferencesRevision
     try {
       const [permissions, settings] = await Promise.all([chrome.permissions.getAll(), loadInlineSettings()])
       const mode = inlinePermissionMode(permissions.origins)
@@ -192,8 +200,7 @@
       activationFailed = failed
       enabled = mode === 'global'
       legacyAccess = mode === 'legacy-sites'
-      pausedOrigins = settings.pausedOrigins
-      cardSuggestionsEnabled = settings.cardSuggestionsEnabled
+      if (preferencesAtStart === preferencesRevision) applyPreferences(settings)
     } catch {
       if (revision === settingsRevision) status = 'Could not load the current settings.'
     }
@@ -203,8 +210,7 @@
     if (working) return
     working = true
     try {
-      const settings = await setCardSuggestionsEnabled(!cardSuggestionsEnabled)
-      cardSuggestionsEnabled = settings.cardSuggestionsEnabled
+      applyPreferences(await setCardSuggestionsEnabled(!cardSuggestionsEnabled))
       status = cardSuggestionsEnabled ? 'Card suggestions are available on secure checkout forms.' : 'Card suggestions are disabled.'
     } catch { status = 'Could not change card suggestions.' }
     finally { working = false }
@@ -254,25 +260,17 @@
     }
   }
 
-  async function resume(origin: string) {
+  async function resume(origin?: string) {
+    if (working) return
+    working = true
     try {
-      await setSitePaused(origin, false)
-      pausedOrigins = pausedOrigins.filter((candidate) => candidate !== origin)
+      applyPreferences(origin ? await setSitePaused(origin, false) : await clearPausedSites())
       await chrome.runtime.sendMessage({ type: 'sesame:sync-inline-overlay' })
-      status = `Sesame resumed on ${new URL(origin).hostname}.`
+      status = origin ? `Sesame resumed on ${new URL(origin).hostname}.` : 'All paused sites were resumed.'
     } catch {
-      status = 'Could not resume that site.'
-    }
-  }
-
-  async function resumeAll() {
-    try {
-      const settings = await clearPausedSites()
-      pausedOrigins = settings.pausedOrigins
-      await chrome.runtime.sendMessage({ type: 'sesame:sync-inline-overlay' })
-      status = 'All paused sites were resumed.'
-    } catch {
-      status = 'Could not resume the paused sites.'
+      status = origin ? 'Could not resume that site.' : 'Could not resume the paused sites.'
+    } finally {
+      working = false
     }
   }
 </script>
@@ -356,11 +354,11 @@
     {#if pausedOrigins.length > 0}
       <div class="row">
         <strong class="copy">Paused sites</strong>
-        {#if pausedOrigins.length > 1}<button class="btn" type="button" on:click={resumeAll}>Resume all</button>{/if}
+        {#if pausedOrigins.length > 1}<button class="btn" type="button" disabled={working} on:click={() => resume()}>Resume all</button>{/if}
       </div>
       <ul class="paused">
         {#each pausedOrigins as origin (origin)}
-          <li><span>{new URL(origin).hostname}</span><button class="btn small" type="button" on:click={() => resume(origin)}>Resume</button></li>
+          <li><span>{new URL(origin).hostname}</span><button class="btn small" type="button" disabled={working} on:click={() => resume(origin)}>Resume</button></li>
         {/each}
       </ul>
     {/if}

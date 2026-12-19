@@ -857,6 +857,93 @@ it('offers the login button after pairing and only asks for website access on re
   }
 }, 20000)
 
+async function openOptionsWithPausedSites() {
+  const options = await context.newPage()
+  await options.addInitScript(() => {
+    let settings = { pausedOrigins: ['https://first.example.test', 'https://second.example.test'], cardSuggestionsEnabled: true }
+    Object.assign(chrome.permissions, {
+      getAll: async () => ({ origins: document.body.dataset.access ? ['https://first.example.test/*'] : [] }),
+    })
+    Object.assign(chrome.storage.local, {
+      get: async () => {
+        const snapshot = settings
+        if (document.body.dataset.delayRead) {
+          delete document.body.dataset.delayRead
+          document.body.dataset.reading = 'yes'
+          await new Promise(resolve => window.addEventListener('release-read', resolve, { once: true }))
+        }
+        return { inlineSettingsV1: snapshot }
+      },
+      set: async (data: { inlineSettingsV1: typeof settings }) => {
+        if (document.body.dataset.rejectWrite) {
+          delete document.body.dataset.rejectWrite
+          document.body.dataset.writing = 'yes'
+          await new Promise(resolve => window.addEventListener('reject-write', resolve, { once: true }))
+          throw new Error('Storage unavailable')
+        }
+        settings = data.inlineSettingsV1
+      },
+    })
+    Object.assign(chrome.runtime, { sendMessage: async () => ({ state: 'ready' }) })
+  })
+  await options.goto(`chrome-extension://${new URL(worker.url()).host}/options.html`)
+  return options
+}
+
+it.each(['cards', 'resume', 'resume all'])('preserves the Options write for %s when a late refresh brings new permissions', async action => {
+  const options = await openOptionsWithPausedSites()
+  try {
+    const cards = options.getByRole('switch', { name: 'Suggest cards on checkout forms' })
+    const sites = options.getByRole('listitem').filter({ hasText: '.example.test' })
+    const resumeAll = options.getByRole('button', { name: 'Resume all' })
+    await resumeAll.waitFor({ timeout: 3000 })
+    await options.evaluate(() => {
+      document.body.dataset.access = 'yes'
+      document.body.dataset.delayRead = 'yes'
+      window.dispatchEvent(new Event('focus'))
+    })
+    await expect.poll(() => options.evaluate(() => document.body.dataset.reading)).toBe('yes')
+    if (action === 'cards') await cards.click()
+    else if (action === 'resume all') await resumeAll.click()
+    else await sites.filter({ hasText: 'first.example.test' }).getByRole('button').click()
+    const expected = action === 'cards' ? ['first.example.test', 'second.example.test'] : action === 'resume' ? ['second.example.test'] : []
+    const check = async () => {
+      expect(await cards.getAttribute('aria-checked')).toBe(String(action !== 'cards'))
+      expect(await sites.locator('span').allTextContents()).toEqual(expected)
+    }
+    await expect.poll(() => cards.isEnabled()).toBe(true)
+    await check()
+    await options.evaluate(() => window.dispatchEvent(new Event('release-read')))
+    await options.getByRole('button', { name: 'Upgrade', exact: true }).waitFor({ timeout: 2000 })
+    await check()
+  } finally {
+    await options.close()
+  }
+})
+
+it('blocks other changes during a pending Options write and allows retry after failure', async () => {
+  const options = await openOptionsWithPausedSites()
+  try {
+    const cards = options.getByRole('switch', { name: 'Suggest cards on checkout forms' })
+    const resumeAll = options.getByRole('button', { name: 'Resume all' })
+    await resumeAll.waitFor({ timeout: 3000 })
+    await options.evaluate(() => { document.body.dataset.rejectWrite = 'yes' })
+    await resumeAll.click()
+    await expect.poll(() => options.evaluate(() => document.body.dataset.writing)).toBe('yes')
+    expect(await cards.isDisabled()).toBe(true)
+    expect(await resumeAll.isDisabled()).toBe(true)
+    expect(await options.getByRole('button', { name: 'Resume', exact: true }).first().isDisabled()).toBe(true)
+    await options.evaluate(() => window.dispatchEvent(new Event('reject-write')))
+    await options.getByText('Could not resume the paused sites.').waitFor({ timeout: 2000 })
+    expect(await cards.isEnabled()).toBe(true)
+    await resumeAll.click()
+    await options.getByText('All paused sites were resumed.').waitFor({ timeout: 2000 })
+    expect(await options.getByText('Paused sites', { exact: true }).count()).toBe(0)
+  } finally {
+    await options.close()
+  }
+})
+
 it('refreshes website access on return to setup and ignores a late permission read', async () => {
   const setup = await context.newPage()
   try {
@@ -2934,6 +3021,38 @@ describe('extension browser suite', () => {
       const alert = (await current.getByRole('alert').boundingBox())!
       await expect.poll(async () => (await host.boundingBox())?.y, { timeout: 1500 })
         .toBeGreaterThanOrEqual(alert.y + alert.height)
+    } finally {
+      await current.close()
+    }
+  })
+
+  it.each(['visibility: hidden', 'visibility: collapse', 'opacity: 0', 'parent opacity'])('uses the space of an invisible control with %s until it returns', async hidden => {
+    const current = await openFreshFixture('/login')
+    try {
+      await current.setViewportSize({ width: 360, height: 240 })
+      await current.addStyleTag({ content: `
+        form { width: 344px }
+        form > * { box-sizing: border-box; display: block; width: 100%; margin: 0 }
+        h1, label { display: none }
+        #username, #signin { width: 100%; height: 80px }
+        #password { height: 40px }
+      ` })
+      await current.locator('#signin').evaluate(button => {
+        const wrapper = document.createElement('div')
+        button.replaceWith(wrapper)
+        wrapper.append(button)
+      })
+      await current.locator('#password').focus()
+      const host = current.locator('[id^="sesame-overlay-"]')
+      await host.waitFor({ state: 'attached', timeout: 1500 })
+      await host.waitFor({ state: 'hidden', timeout: 1500 })
+      const control = current.locator(hidden === 'parent opacity' ? 'form > div' : '#signin')
+      await control.evaluate((element, css) => { element.style.cssText = css }, hidden === 'parent opacity' ? 'opacity: 0' : hidden)
+      await host.waitFor({ timeout: 1500 })
+      const password = (await current.locator('#password').boundingBox())!
+      expect((await host.boundingBox())!.y).toBeCloseTo(password.y + password.height + 5, 0)
+      await control.evaluate(element => { element.style.cssText = 'opacity: 0.1' })
+      await host.waitFor({ state: 'hidden', timeout: 1500 })
     } finally {
       await current.close()
     }
