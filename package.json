@@ -55,7 +55,7 @@
     "globals": "^17.14.0",
     "happy-dom": "^21.0.4",
     "playwright-core": "^1.65.1",
-    "svelte": "^5.60.2",
+    "svelte": "^5.61.1",
     "svelte-check": "^4.8.1",
     "svelte-eslint-parser": "^1.13.0",
     "typescript": "npm:@typescript/typescript6@~6.0.2",
