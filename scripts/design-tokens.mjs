@@ -6,38 +6,39 @@ import { fileURLToPath } from 'node:url'
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const source = join(root, 'design', 'tokens.css')
 const target = join(root, 'src', 'content', 'overlay-tokens.ts')
-const DESKTOP_TOKENS_COMMIT = 'a99f52b8d5fe7f34938a3ce6d95a29481dd33449'
-const DESKTOP_TOKENS_SHA256 = 'f9f0937aa9dd860e02ed94e97ebee37e9928563e35e9925318f93a4101e78a3d'
+const pageTarget = join(root, 'src', 'shared', 'dark-tokens.css')
+const DESKTOP_TOKENS_COMMIT = '3fb7e10b0a109851eb0b5fa6d7926889fa58332a'
+const DESKTOP_TOKENS_SHA256 = 'ce22fdf2e3845482c3dc672a29af66dabc4a1a363616ba22e62ae522a0e1f752'
 const OVERLAY_TOKENS = [
   'font-ui',
-  'font-display',
   'type-2',
   'type-3',
   'weight-medium',
+  'weight-bold',
   'surface',
-  'text-heading',
-  'text-muted',
-  'text-faint',
-  'border',
-  'border-strong',
-  'accent',
-  'accent-hover',
-  'accent-active',
   'text',
-  'button-shadow',
-  'button-shadow-pressed',
-  'button-secondary-bg',
-  'button-secondary-hover-bg',
-  'on-accent',
-  'ok-text',
+  'text-2',
+  'text-muted',
+  'control-active',
+  'accent-link',
+  'soft',
+  'soft-hover',
+  'soft-press',
+  'off',
+  'off-ink',
   'gold',
-  'gold-soft-bg',
-  'gold-mark-text',
+  'gold-hover',
+  'gold-press',
+  'gold-ink',
+  'stage',
+  'stage-ink',
   'focus-ring',
-  'button-edge',
-  'radius-sm',
-  'radius-md',
   'shadow-pop',
+  'ease-out',
+  'glide',
+  't-press',
+  't-fast',
+  't-mid',
 ]
 
 function declarations(block) {
@@ -110,11 +111,29 @@ ${indentedDark}
 `
 }
 
+function renderPages() {
+  const dark = block(readFileSync(source, 'utf8'), /^:root\[data-theme="dark"\] \{/m)
+  const lines = dark.trim().split('\n').map((line) => line.trim() ? `    ${line.trim()}` : '').join('\n')
+  return `/* GENERATED FILE. Do not edit. Written from design/tokens.css by npm run design:tokens:sync. */
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+${lines}
+  }
+}
+`
+}
+
 const mode = process.argv[2]
-const expected = render(collect())
+const outputs = [
+  ['src/content/overlay-tokens.ts', target, render(collect())],
+  ['src/shared/dark-tokens.css', pageTarget, renderPages()],
+]
 if (mode === 'sync') {
-  writeFileSync(target, expected)
-  console.log('design tokens: wrote src/content/overlay-tokens.ts')
+  for (const [name, file, expected] of outputs) {
+    writeFileSync(file, expected)
+    console.log(`design tokens: wrote ${name}`)
+  }
 } else if (mode === 'check') {
   const digest = createHash('sha256').update(readFileSync(source)).digest('hex')
   if (digest !== DESKTOP_TOKENS_SHA256) {
@@ -123,21 +142,23 @@ if (mode === 'sync') {
       `  desktop commit ${DESKTOP_TOKENS_COMMIT}\n` +
       `  expected sha256 ${DESKTOP_TOKENS_SHA256}\n` +
       `  actual sha256   ${digest}\n` +
-      `Copy design/tokens.css from the desktop repository again and update both constants in scripts/design-tokens.mjs.`,
+      `Copy src-lattice/ui/design/tokens.css from the desktop repository again and update both constants in scripts/design-tokens.mjs.`,
     )
     process.exit(1)
   }
 
-  let actual
-  try {
-    actual = readFileSync(target, 'utf8')
-  } catch {
-    console.error('design tokens: overlay-tokens.ts is missing. Run npm run design:tokens:sync.')
-    process.exit(1)
-  }
-  if (actual !== expected) {
-    console.error('design tokens: overlay-tokens.ts does not match design/tokens.css. Run npm run design:tokens:sync.')
-    process.exit(1)
+  for (const [name, file, expected] of outputs) {
+    let actual
+    try {
+      actual = readFileSync(file, 'utf8')
+    } catch {
+      console.error(`design tokens: ${name} is missing. Run npm run design:tokens:sync.`)
+      process.exit(1)
+    }
+    if (actual !== expected) {
+      console.error(`design tokens: ${name} does not match design/tokens.css. Run npm run design:tokens:sync.`)
+      process.exit(1)
+    }
   }
 
   for (const retired of ['--border-input-focus', '--focus-glow', '--field-border-focus']) {
@@ -184,7 +205,7 @@ if (mode === 'sync') {
     process.exit(1)
   }
 
-  console.log('design tokens: overlay-tokens.ts matches the extension snapshot and the overlay uses it')
+  console.log('design tokens: both generated files match the desktop snapshot and the overlay uses its copy')
 } else {
   console.error('Usage: node scripts/design-tokens.mjs sync|check')
   process.exit(2)

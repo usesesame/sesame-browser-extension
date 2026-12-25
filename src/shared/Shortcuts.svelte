@@ -24,7 +24,7 @@
     color: var(--text-muted);
     font-size: var(--type-2);
   }
-  .shortcuts > div { display: grid; gap: var(--space-2); }
-  strong { color: var(--helper-heading); font-weight: var(--weight-medium); }
-  kbd { display: inline-block; border-radius: var(--radius-sm); padding: 2px 6px; background: var(--helper-field); color: var(--text-2); font: var(--weight-medium) var(--type-1) var(--font-code); }
+  .shortcuts > div { display: grid; gap: .375rem; }
+  strong { color: var(--text); font-size: var(--type-3); font-weight: var(--weight-medium); }
+  kbd { display: inline-block; margin-right: .125rem; border-radius: var(--radius-sm); padding: .125rem .4375rem; color: var(--text); background: var(--soft); font: var(--weight-medium) var(--type-1)/1.5 var(--font-code); }
 </style>

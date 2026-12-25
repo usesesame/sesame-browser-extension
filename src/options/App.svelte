@@ -14,6 +14,7 @@
   import Icon from '../shared/Icon.svelte'
   import { startPairing } from '../platform/paired-port'
   import { profileKeys } from '../platform/pairing'
+  import Mark from '../shared/Mark.svelte'
   import Switch from './Switch.svelte'
 
   let pairing: AbortController | undefined
@@ -117,6 +118,8 @@
   $: connection = desktop.status === 'ready'
     ? READY_PRESENTATION
     : desktop.status === 'checking' ? CHECKING_PRESENTATION : presentConnection(desktop.code)
+
+  $: statusFailed = /^(Could not|Open )/.test(status)
 
   onMount(() => {
     void refresh()
@@ -275,169 +278,176 @@
   }
 </script>
 
-<main class="options">
-  <h1><img src="icons/48x48.png" width="36" height="36" alt="" />Sesame settings</h1>
+<div class="page">
+  <header>
+    <Mark size={44} turning={checking} />
+    <h1 class="title">Sesame settings</h1>
+  </header>
 
-  <section class="connection" class:ok={desktop.status === 'ready'} class:warn={desktop.status === 'blocked'} aria-live="polite">
-    <div class="state">
-      <Icon name={desktop.status === 'ready' ? 'check' : desktop.status === 'blocked' ? 'alert' : 'refresh'} size={22} />
-      <div class="copy">
-        <strong>{connection.title}</strong>
-        {#if needsPairing(desktop)}
-          <p>Unlock Sesame on this computer. If this profile is new, pair it below.</p>
-        {:else if connection.message}
-          <p>{connection.message}</p>
-        {/if}
+  <main class="sheet">
+    <section class="connection panel" class:ok={desktop.status === 'ready'} class:warn={desktop.status === 'blocked'} aria-live="polite">
+      <div class="state">
+        {#key desktop.status}<span class="sign">{#if desktop.status === 'checking'}<span class="spinner"></span>{:else}<Icon name={desktop.status === 'ready' ? 'check' : 'alert'} size={22} drawn={desktop.status === 'ready'} />{/if}</span>{/key}
+        <div class="copy">
+          <strong>{connection.title}</strong>
+          {#if needsPairing(desktop)}
+            <p>Unlock Sesame on this computer. If this profile is new, pair it below.</p>
+          {:else if connection.message}
+            <p>{connection.message}</p>
+          {/if}
+        </div>
       </div>
-    </div>
-    {#if desktop.status !== 'ready'}
       <div class="actions">
-        {#if connection.action === 'install' || connection.action === 'update'}
-          <a class="btn primary" href={SESAME_LINKS.desktopReleases} target="_blank" rel="noopener noreferrer">{connection.actionLabel}</a>
-        {:else if connection.action === 'open-desktop'}
-          <button class="btn primary" type="button" disabled={opening} on:click={openDesktop}>{opening ? 'Opening…' : connection.actionLabel}</button>
-        {:else if connection.action === 'reload'}
-          <button class="btn primary" type="button" on:click={() => chrome.runtime.reload()}>{connection.actionLabel}</button>
+        {#if desktop.status !== 'ready'}
+          {#if connection.action === 'install' || connection.action === 'update'}
+            <a class="btn primary" href={SESAME_LINKS.desktopReleases} target="_blank" rel="noopener noreferrer">{connection.actionLabel}</a>
+          {:else if connection.action === 'open-desktop'}
+            <button class="btn primary" type="button" disabled={opening} on:click={openDesktop}>{opening ? 'Opening…' : connection.actionLabel}</button>
+          {:else if connection.action === 'reload'}
+            <button class="btn primary" type="button" on:click={() => chrome.runtime.reload()}>{connection.actionLabel}</button>
+          {/if}
         {/if}
         <button class="btn" type="button" disabled={checking} on:click={checkDesktop}>{checking ? 'Checking…' : 'Check again'}</button>
-        {#if diagnostic}<button class="btn" type="button" on:click={copyDetails}>{copied ? 'Copied' : 'Copy details for support'}</button>{/if}
+        {#if desktop.status !== 'ready' && diagnostic}<button class="btn" type="button" on:click={copyDetails}>{copied ? 'Copied' : 'Copy details for support'}</button>{/if}
       </div>
-    {:else}
-      <div class="actions"><button class="btn" type="button" disabled={checking} on:click={checkDesktop}>{checking ? 'Checking…' : 'Check again'}</button></div>
-    {/if}
-  </section>
+    </section>
 
-  <section>
-    <h2>Browser pairing</h2>
-    <div class="row pairing">
-      <div class="copy" aria-live="polite">
-        {#if code}<strong>{code}</strong>{/if}
-        <p>{pairMessage || 'In desktop Settings, choose Browser, then Pair browser. Pairing again replaces this profile\'s connection.'}</p>
+    <section>
+      <h2>Browser pairing</h2>
+      <div class="panel list">
+        <div class="row pairing">
+          <div class="copy" aria-live="polite">
+            {#if code}<strong class="code">{code}</strong>{/if}
+            <p>{pairMessage || 'In desktop Settings, choose Browser, then Pair browser. Pairing again replaces this profile\'s connection.'}</p>
+          </div>
+          <div class="actions">
+            {#if pairing}
+              {#if pendingKeys}<button class="btn primary" type="button" disabled={savingPair} on:click={savePairing}>Codes match</button>{/if}
+              <button class="btn" type="button" disabled={savingPair} on:click={cancelPairing}>Cancel</button>
+            {:else}
+              <button class="btn" class:primary={needsPairing(desktop)} type="button" on:click={begin}>{pairedHere ? 'Pair again' : 'Pair with desktop'}</button>
+            {/if}
+          </div>
+        </div>
       </div>
-      <div class="actions">
-        {#if pairing}
-          {#if pendingKeys}<button class="btn primary" type="button" disabled={savingPair} on:click={savePairing}>Codes match</button>{/if}
-          <button class="btn" type="button" disabled={savingPair} on:click={cancelPairing}>Cancel</button>
-        {:else}
-          <button class="btn" class:primary={needsPairing(desktop)} type="button" on:click={begin}>{pairedHere ? 'Pair again' : 'Pair with desktop'}</button>
-        {/if}
-      </div>
-    </div>
-  </section>
+    </section>
 
-  <section>
-    <h2>Website access</h2>
-    <div class="row" class:offer={offerAccess}>
-      <div class="copy">
-        <strong>Show Sesame on websites</strong>
-        {#if !activationFailed}
-          <p>{enabled ? 'Click a login field on an HTTPS site to see Fill with Sesame.' : legacyAccess ? 'Upgrade from selected sites to all HTTPS sites.' : 'Allow access to all HTTPS sites to see Fill with Sesame beside login fields.'}</p>
-        {/if}
-        {#if accessMessage}<p role="status">{accessMessage}</p>{/if}
+    <section>
+      <h2>Website access</h2>
+      <div class="panel list">
+        <div class="row" class:offer={offerAccess}>
+          <div class="copy">
+            <strong>Show Sesame on websites</strong>
+            {#if !activationFailed}
+              <p>{enabled ? 'Click a login field on an HTTPS site to see Fill with Sesame.' : legacyAccess ? 'Upgrade from selected sites to all HTTPS sites.' : 'Allow access to all HTTPS sites to see Fill with Sesame beside login fields.'}</p>
+            {/if}
+            {#if accessMessage}<p class="trouble" role="status">{accessMessage}</p>{/if}
+          </div>
+          {#if offerAccess}
+            <button class="btn primary" type="button" disabled={working} on:click={enableOnWebsites}>Enable on websites</button>
+          {:else}
+            {#if legacyAccess || activationFailed}
+              <button class="btn" type="button" disabled={working} on:click={enableOnWebsites}>{activationFailed ? 'Try again' : 'Upgrade'}</button>
+            {/if}
+            <Switch checked={enabled || legacyAccess} disabled={working} label="Show Sesame on websites" onToggle={toggleGlobal} />
+          {/if}
+        </div>
+        <div class="row">
+          <div class="copy">
+            <strong>Suggest cards on checkout forms</strong>
+            {#if cardSuggestionsEnabled}<p>Approve each fill in the desktop app.</p>{/if}
+          </div>
+          <Switch checked={cardSuggestionsEnabled} disabled={working} label="Suggest cards on checkout forms" onToggle={toggleCardSuggestions} />
+        </div>
       </div>
-      {#if offerAccess}
-        <button class="btn primary" type="button" disabled={working} on:click={enableOnWebsites}>Enable on websites</button>
-      {:else}
-        {#if legacyAccess || activationFailed}
-          <button class="btn" type="button" disabled={working} on:click={enableOnWebsites}>{activationFailed ? 'Try again' : 'Upgrade'}</button>
-        {/if}
-        <Switch checked={enabled || legacyAccess} disabled={working} label="Show Sesame on websites" onToggle={toggleGlobal} />
+      {#if pausedOrigins.length > 0}
+        <div class="head">
+          <h3>Paused sites</h3>
+          {#if pausedOrigins.length > 1}<button class="btn small" type="button" disabled={working} on:click={() => resume()}>Resume all</button>{/if}
+        </div>
+        <ul class="panel list">
+          {#each pausedOrigins as origin (origin)}
+            <li class="row"><span class="copy">{new URL(origin).hostname}</span><button class="btn small" type="button" disabled={working} on:click={() => resume(origin)}>Resume</button></li>
+          {/each}
+        </ul>
       {/if}
-    </div>
-    <div class="row">
-      <div class="copy">
-        <strong>Suggest cards on checkout forms</strong>
-        {#if cardSuggestionsEnabled}<p>Approve each fill in the desktop app.</p>{/if}
+    </section>
+
+    <section>
+      <div class="head">
+        <h2>Keyboard</h2>
+        <button class="btn small" type="button" on:click={openShortcuts}>Change shortcuts</button>
       </div>
-      <Switch checked={cardSuggestionsEnabled} disabled={working} label="Suggest cards on checkout forms" onToggle={toggleCardSuggestions} />
-    </div>
-    {#if pausedOrigins.length > 0}
-      <div class="row">
-        <strong class="copy">Paused sites</strong>
-        {#if pausedOrigins.length > 1}<button class="btn" type="button" disabled={working} on:click={() => resume()}>Resume all</button>{/if}
-      </div>
-      <ul class="paused">
-        {#each pausedOrigins as origin (origin)}
-          <li><span>{new URL(origin).hostname}</span><button class="btn small" type="button" disabled={working} on:click={() => resume(origin)}>Resume</button></li>
+      <div class="panel list keys"><Shortcuts /></div>
+    </section>
+
+    <section>
+      <h2>Help</h2>
+      <ul class="panel list links">
+        <li><a href={setupGuideUrl} target="_blank" rel="noopener noreferrer"><span>Setup guide</span><Icon name="external" size={18} /></a></li>
+        {#each HELP_LINKS as link (link.href)}
+          <li><a href={link.href} target="_blank" rel="noopener noreferrer"><span>{link.label}{#if link.hint}<small>{link.hint}</small>{/if}</span><Icon name="external" size={18} /></a></li>
         {/each}
       </ul>
-    {/if}
-  </section>
+    </section>
+  </main>
 
-  <section>
-    <div class="section-head">
-      <h2>Keyboard</h2>
-      <button class="btn small" type="button" on:click={openShortcuts}>Change shortcuts</button>
-    </div>
-    <Shortcuts />
-  </section>
-
-  {#if status}{#key status}<p class="status" role="status">{status}</p>{/key}{/if}
-
-  <section>
-    <h2>Help</h2>
-    <ul class="links">
-      <li><a href={setupGuideUrl} target="_blank" rel="noopener noreferrer">Setup guide</a></li>
-      {#each HELP_LINKS as link (link.href)}
-        <li><a href={link.href} target="_blank" rel="noopener noreferrer">{link.label}</a>{#if link.hint}<span class="hint">{link.hint}</span>{/if}</li>
-      {/each}
-    </ul>
-  </section>
-</main>
+  {#if status}{#key status}<p class="toast" class:trouble={statusFailed} role="status"><Icon name={statusFailed ? 'alert' : 'check'} size={20} drawn={!statusFailed} />{status}</p>{/key}{/if}
+</div>
 
 <style>
-  .options { box-sizing: border-box; max-width: 680px; margin: 40px auto; padding: var(--space-6); border-radius: var(--radius-2xl); background: var(--helper-panel); box-shadow: var(--shadow-raised); }
-  h1 { display: flex; align-items: center; gap: var(--space-3); margin: 0; color: var(--helper-heading); font-size: var(--type-6); font-weight: var(--weight-bold); letter-spacing: -.03em; line-height: 1.2; }
-  .section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-3); margin: var(--space-6) 0 var(--space-2); }
-  .section-head h2 { margin: 0; }
-  h2 { margin: var(--space-6) 0 var(--space-2); color: var(--helper-heading); font-size: var(--type-4); font-weight: var(--weight-bold); }
-  strong { color: var(--helper-heading); font-size: var(--type-3); font-weight: var(--weight-medium); }
-  p { margin: 2px 0 0; color: var(--text-muted); line-height: 1.5; }
+  .page { min-height: 100vh; padding: 0 .5rem .5rem; }
+  header { display: flex; max-width: 44rem; align-items: center; gap: var(--space-4); margin: 0 auto; padding: 2.75rem 0 1.75rem; color: var(--frame-ink); }
+  h1 { font-size: 2.125rem; line-height: 1.15; }
+  main { display: grid; min-height: calc(100vh - 8.25rem); align-content: start; gap: 1.75rem; padding: 2rem max(1rem, calc((100% - 44rem) / 2)) 3rem; animation: sheet-in var(--t-in) var(--glide) both; }
+  main > section { display: grid; min-width: 0; gap: .625rem; animation: glide-in var(--t-in) var(--glide) both; }
+  main > :nth-child(2) { --from: 1.75rem; }
+  main > :nth-child(3) { --from: 2.5rem; }
+  main > :nth-child(n+4) { --from: 3.25rem; }
+  h2, h3 { font-weight: var(--weight-bold); line-height: 1.3; }
+  h2 { font-size: var(--type-4); }
+  .head { display: flex; min-height: var(--control-sm); align-items: center; justify-content: space-between; gap: var(--space-3); }
+  h3 { margin-top: .25rem; color: var(--text-2); }
+  strong { font-weight: var(--weight-medium); }
+  .copy { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+  .copy p { margin-top: .125rem; color: var(--text-muted); font-size: var(--type-2); line-height: 1.5; }
+  .copy p.trouble { color: var(--warn-text); }
 
-  .connection { display: grid; gap: var(--space-4); margin-top: var(--space-5); padding: var(--space-4) var(--space-5); border-radius: var(--radius-lg); background: var(--helper-field); }
-  .connection.ok { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 0; background: transparent; }
-  .connection.ok .actions { padding: 0; }
-  .connection.warn { background: var(--warn-bg); }
-  .state { display: flex; align-items: flex-start; gap: var(--space-3); min-width: 0; color: var(--text-faint); }
-  .state :global(svg) { flex: none; margin-top: 1px; }
-  .connection.ok .state { color: var(--ok-text); }
-  .connection.warn .state { color: var(--warn-text); }
-  .connection.ok strong, .connection.warn strong { color: inherit; }
-  .connection.warn p { color: inherit; }
-  .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); padding-left: calc(22px + var(--space-3)); }
+  .connection { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-4); padding: var(--space-4) 1.25rem; }
+  .state { display: flex; min-width: 0; flex: 1 1 16rem; align-items: center; gap: .75rem; }
+  .state strong { font-size: var(--type-4); font-weight: var(--weight-bold); }
+  .sign { display: grid; width: 1.375rem; flex: none; place-items: center; color: var(--text-muted); }
+  .ok .sign { color: var(--ok-text); }
+  .warn { background: var(--warn-bg); box-shadow: none; }
+  .warn :is(.sign, strong, p) { color: var(--warn-text); }
+  .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
-  .row { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-4) 0; border-top: 1px solid var(--border-soft); }
-  .copy { flex: 1; min-width: 0; }
-  .pairing .actions { padding-left: 0; }
-  .pairing strong { font-family: var(--font-code); }
+  .list { padding: .1875rem 1.25rem; }
+  .row { display: flex; min-height: 3.75rem; align-items: center; gap: var(--space-3) var(--space-4); padding: .625rem 0; }
+  .list > * + * { border-top: 1px solid var(--border-soft); }
+  .code { display: block; margin: .25rem 0; font: var(--weight-medium) 1.75rem/1.2 var(--font-code); letter-spacing: .04em; animation: glide-in var(--t-in) var(--glide) both; }
+  .keys { padding-block: .375rem; }
 
-  .paused { margin: 0; padding: 0; list-style: none; }
-  .paused li { overflow-wrap: anywhere; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--border-soft); color: var(--text); font-size: var(--type-3); }
+  .links a { display: flex; min-height: 3rem; align-items: center; justify-content: space-between; gap: var(--space-3); margin: 0 -.5rem; border-radius: var(--radius-md); padding: .375rem .5rem; color: var(--text); font-weight: var(--weight-medium); text-decoration: none; }
+  .links a > :global(svg) { flex: none; color: var(--text-muted); transition: transform var(--t-mid) var(--ease-out), color var(--t-fast) ease; }
+  .links a:hover > :global(svg) { color: var(--accent-link); transform: translate(.125rem, -.125rem); }
+  .links small { display: block; color: var(--text-muted); font-size: var(--type-2); font-weight: var(--weight-regular); }
 
-  .btn { display: inline-flex; min-height: var(--control-h-md); align-items: center; justify-content: center; border: 1px solid var(--button-secondary-border); border-radius: var(--control-radius); padding: 0 var(--control-px-md); color: var(--helper-heading); background: var(--button-secondary-bg); box-shadow: var(--button-secondary-shadow); font: var(--control-weight) var(--type-2) var(--font-ui); text-decoration: none; white-space: nowrap; cursor: pointer; transition: var(--control-transition); }
-  .btn:hover { background: var(--button-secondary-hover-bg); }
-  .btn:active { transform: var(--control-press); }
-  .btn:disabled { cursor: wait; opacity: var(--control-disabled); }
-  .btn.primary { border-color: transparent; color: var(--helper-action-text); background: var(--helper-action); box-shadow: none; }
-  .btn.primary:hover { background: var(--gold); }
-  .btn.small { min-height: var(--control-h-sm); padding: 0 var(--control-px-sm); }
+  .toast { position: fixed; z-index: 2; bottom: 1.75rem; left: 50%; display: flex; width: max-content; max-width: min(34rem, calc(100vw - 2rem)); min-height: 3rem; align-items: center; gap: .6875rem; border-radius: .9375rem; padding: .5rem 1.125rem .5rem .9375rem; color: var(--toast-ink); background: var(--toast); box-shadow: var(--shadow-float); font-weight: var(--weight-bold); translate: -50% 0; animation: toast-in var(--t-in) var(--glide), toast-out .24s var(--leave) 6s forwards; }
+  .toast > :global(svg) { flex: none; color: var(--toast-mark); }
+  .toast.trouble > :global(svg) { color: var(--toast-trouble); }
+  @keyframes toast-in { from { transform: translateY(calc(100% + 2rem)); } }
+  @keyframes toast-out { to { visibility: hidden; transform: translateY(calc(100% + 2rem)); } }
 
-  .status { margin: var(--space-4) 0 0; color: var(--accent); font-weight: var(--weight-bold); animation: rise .24s ease, leave .4s ease 6s forwards; }
-  @keyframes leave { to { opacity: 0; visibility: hidden; } }
-  @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
-
-  .links { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: var(--space-3) var(--space-4); margin: 0; padding: var(--space-3) 0 0; border-top: 1px solid var(--border-soft); list-style: none; }
-  .links li:has(.hint) { grid-column: 1 / -1; }
-  .links a { justify-self: start; color: var(--accent-link); font-size: var(--type-3); font-weight: var(--weight-medium); }
-  .links .hint { display: inline-block; margin-left: var(--space-2); color: var(--text-muted); font-size: var(--type-2); }
-
-
-  @media (max-width: 600px) {
-    .options { margin: 0; padding: var(--space-5) var(--space-4); border-radius: 0; box-shadow: none; }
-    .row, .section-head { flex-wrap: wrap; }
-    h1 { font-size: var(--type-5); }
-    .btn { white-space: normal; }
-    .links .hint { display: block; margin: var(--space-1) 0 0; }
-    .pairing .copy, .offer .copy { flex-basis: 100%; }
+  @media (max-width: 640px) {
+    .page { padding: 0 .375rem .375rem; }
+    header { padding: 1.5rem .625rem 1.25rem; }
+    h1 { font-size: 1.625rem; }
+    main { min-height: calc(100vh - 6.25rem); gap: 1.5rem; padding: 1rem .75rem 2rem; }
+    .pairing, .offer { flex-wrap: wrap; }
+    :is(.pairing, .offer) .copy { flex-basis: 100%; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .toast { animation: toast-out .01ms linear 6s forwards !important; }
   }
 </style>

@@ -452,7 +452,8 @@ function confirmationMotion(current: Page) {
         const status = card.querySelector('[role="status"]')
         return {
           text: status.textContent,
-          fade: card.getAnimations().flatMap(a => a.effect.getKeyframes().map(f => Number(f.opacity))),
+          motions: card.getAnimations().map(a => a.animationName),
+          fade: card.getAnimations().flatMap(a => a.effect.getKeyframes()).filter(f => 'opacity' in f).map(f => Number(f.opacity)),
           check: getComputedStyle(status, '::before').animationName,
           opacity: getComputedStyle(card).opacity
         }
@@ -2886,7 +2887,7 @@ describe('extension browser suite', () => {
       expect(await callBridge(current, 'sesameShowFillStatus', success)).toBe(false)
       await writeLogin(current)
       expect(await callBridge(current, 'sesameShowFillStatus', success)).toBe(true)
-      expect(await confirmationMotion(current)).toEqual({ text: 'Filled!', fade: [], check: 'none', opacity: '1' })
+      expect(await confirmationMotion(current)).toEqual({ text: 'Filled!', motions: [], fade: [], check: 'none', opacity: '1' })
       await current.locator('[id^="sesame-overlay-"]').waitFor({ state: 'hidden', timeout: 4000 })
       expect(await callBridge(current, 'sesameShowFillStatus', { state: 'unavailable', code: 'cancelled' })).toBe(false)
     } finally {

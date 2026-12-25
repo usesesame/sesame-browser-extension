@@ -22,9 +22,12 @@
   } from '../permissions/inline-access'
   import Header from './components/Header.svelte'
   import StatusCard from './components/StatusCard.svelte'
+  import Icon from '../shared/Icon.svelte'
   import Shortcuts from '../shared/Shortcuts.svelte'
   import { SESAME_LINKS } from '../shared/links'
   import FillButton from './components/FillButton.svelte'
+  import Feedback from './components/Feedback.svelte'
+  import { CARD_FILLED, IDENTITY_FILLED, LOGIN_SAVED } from './feedback-tone'
   import Diagnostics from './components/Diagnostics.svelte'
 
   const RECONNECT_DELAY_MS = 4_000
@@ -164,7 +167,7 @@
       activeTabId = Number.isInteger(tab?.id) ? tab.id! : null
       const parsed = tab?.url ? new URL(tab.url) : null
       const origin = normalizeFillOrigin(parsed?.origin)
-      page.hostname = parsed?.hostname ?? ''
+      page.hostname = parsed && /^https?:$/.test(parsed.protocol) ? parsed.hostname : ''
       setHostname(page.hostname)
       activeOrigin = originPattern(origin ?? '') ? origin! : ''
       if (activeTabId === null || !origin) throw new Error('restricted page')
@@ -373,7 +376,7 @@
     identityWorking = false
     if (desktopState !== 'ready') void checkDesktop(true)
     identityFeedback = result?.ok === true
-      ? 'Identity filled.'
+      ? IDENTITY_FILLED
       : IDENTITY_MESSAGES[result?.code] ?? 'Sesame could not fill this form.'
   }
 
@@ -391,7 +394,7 @@
     })
     cardWorking = false
     if (desktopState !== 'ready') void checkDesktop(true)
-    cardFeedback = result?.ok === true ? 'Card filled.' : cardError(result?.code)
+    cardFeedback = result?.ok === true ? CARD_FILLED : cardError(result?.code)
   }
 
   async function fillCode() {
@@ -597,7 +600,7 @@
       const outcome = normalizeSaveOutcome(injection?.result)
       if (outcome.ok) {
         saveArmed = false
-        saveFeedback = 'Login saved.'
+        saveFeedback = LOGIN_SAVED
       } else {
         saveFeedback = SAVE_MESSAGES[outcome.code] ?? 'Sesame could not save this login.'
       }
@@ -634,16 +637,21 @@
     })
   }
 
-  function pagePresentation(current: PageState) {
-    if (current.kind === 'checking') return { title: 'Checking this page', message: '', badge: 'Checking', tone: 'neutral' as const }
-    if (current.kind === 'restricted') return { title: 'Browser page', message: '', badge: 'Unavailable', tone: 'warning' as const }
-    if (current.kind === 'unchecked') return { title: current.hostname || 'This page', message: 'Refresh to check this page again.', badge: 'Not checked', tone: 'warning' as const }
-    if (current.kind === 'password-change') return { title: current.hostname || 'This page', message: 'Sesame fills your current password and creates a new one.', badge: 'Change form', tone: 'success' as const }
-    if (current.kind === 'ambiguous') return { title: current.hostname || 'This page', message: 'More than one password form is visible.', badge: 'Ambiguous', tone: 'warning' as const }
-    if (current.kind === 'registration') return { title: current.hostname || 'This page', message: 'Sesame saves the new login in the desktop app.', badge: 'Registration', tone: 'success' as const }
-    if (current.kind === 'login') return { title: current.hostname || 'This page', message: '', badge: 'Sign-in', tone: 'success' as const }
-    if (current.kind === 'username') return { title: current.hostname || 'This page', message: '', badge: 'Username', tone: 'neutral' as const }
-    return { title: current.hostname || 'This page', message: 'No visible sign-in fields were found.', badge: '', tone: 'neutral' as const }
+  const PAGE_LINES: Record<Exclude<PageKind, 'none'>, string> = {
+    checking: 'Checking this page',
+    restricted: 'Sesame cannot fill this page.',
+    unchecked: 'Refresh to check this page again.',
+    login: 'Sign-in page',
+    username: 'Sign-in page',
+    registration: 'Sesame keeps the new login.',
+    'password-change': 'Fills your current password and creates a new one.',
+    ambiguous: 'More than one password form is visible.',
+  }
+
+  function otherFieldsLine(code: OneTimeCodeKind | null, card: string[], identity: string[]): string {
+    if (code !== null) return 'One-time code'
+    if (card.length > 0) return 'Payment form'
+    return identity.length > 0 ? 'Details form' : 'No visible sign-in fields were found.'
   }
 
   $: phase = $popupState.phase
@@ -651,7 +659,8 @@
     : phase.name === 'desktop-locked' ? 'Locked'
       : phase.name === 'desktop-offline' ? 'Desktop closed'
         : phase.name === 'unavailable' ? '' : 'Connecting…'
-  $: pageCard = pagePresentation(page)
+  $: pageTitle = page.hostname || (page.kind === 'checking' ? '' : page.kind === 'restricted' ? 'Browser page' : 'This page')
+  $: pageLine = pendingKind && !desktopNeedsRecovery ? '' : page.kind === 'none' ? otherFieldsLine(codeKind, cardFields, identityFields) : PAGE_LINES[page.kind]
   $: pageFillable = page.kind === 'login' || page.kind === 'username'
   $: hasPageAction = Boolean(pendingKind) || page.kind === 'registration' || page.kind === 'password-change' || pageFillable || identityFields.length > 0 || cardFields.length > 0 || codeKind !== null
   $: desktopNeedsRecovery = desktopState === 'unavailable'
@@ -680,103 +689,116 @@
 <main>
   <Header {subtitle} connected={phase.name === 'ready'} refreshing={refreshing || inlineWorking} onRefresh={refreshAll} onOpenSettings={openSettings} />
 
-  {#if phase.name === 'unavailable'}
-    <StatusCard title={phase.title} message={phase.message} />
-  {/if}
-
-  <section class="page-context" class:success={pageCard.tone === 'success'} class:warning={pageCard.tone === 'warning'} aria-live="polite">
-    <div><strong>{pageCard.title}</strong>{#if pageCard.message}<p>{pageCard.message}</p>{/if}</div>
-    {#if pageCard.badge}<span class="page-badge">{pageCard.badge}</span>{/if}
-  </section>
-
-  {#if !desktopNeedsRecovery && pendingKind}
-    <section class="pending-password" aria-live="polite">
-      <p>{GENERATED_MESSAGES.waiting[pendingKind]}</p>
-      <button class="generate-button" type="button" disabled={pendingWorking || !desktopFillAvailable} on:click={acceptPending}>{pendingWorking ? 'Telling Sesame…' : 'The site accepted it'}</button>
-    </section>
-  {:else if !desktopNeedsRecovery && (page.kind === 'registration' || page.kind === 'password-change')}
-    <div class="generate-controls">
-      <label class="password-format">
-        <span>Password format</span>
-        <select bind:value={passwordChoice} disabled={registrationWorking || changeWorking} aria-label="Password format">
-          {#each REGISTRATION_CHOICES as [value, label] (value)}
-            <option {value}>{label}</option>
-          {/each}
-        </select>
-      </label>
-      {#if page.kind === 'registration'}
-        <button class="generate-button" type="button" disabled={registrationWorking || !desktopFillAvailable} on:click={createPassword}>{registrationWorking ? 'Creating…' : pageActionLabel(desktopState, 'Create password')}</button>
-      {:else}
-        <button class="generate-button" type="button" disabled={changeWorking || !desktopFillAvailable} on:click={changePassword}>{changeWorking ? 'Creating…' : pageActionLabel(desktopState, 'Change password')}</button>
-      {/if}
-    </div>
-  {/if}
-  {#if pendingFeedback}<p class="fill-feedback" role="status">{pendingFeedback}</p>{/if}
-  {#if saveArmed}
-    <FillButton onClick={saveLogin} loading={saveWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Save this login')} secondary={primaryAction !== 'save'} />
-  {/if}
-  {#if saveFeedback}<p class="fill-feedback" role="status">{saveFeedback}</p>{/if}
-  {#if desktopNeedsOpening}
-    {#if connection.action === 'install' || connection.action === 'update'}
-      <FillButton onClick={openDesktopDownload} label={connection.actionLabel} secondary={primaryAction !== 'connection'} />
-    {:else if connection.action === 'open-desktop'}
-      <FillButton
-        onClick={openDesktop}
-        disabled={checkingDesktop}
-        loading={desktopOpening}
-        loadingLabel={desktopState === 'desktop-locked' ? 'Opening Sesame…' : 'Starting Sesame…'}
-        label={connection.actionLabel}
-        secondary={primaryAction !== 'connection'}
-      />
-    {:else if connection.action === 'reload'}
-      <FillButton onClick={reloadExtension} label={connection.actionLabel} secondary={primaryAction !== 'connection'} />
-    {:else if connection.action === 'retry'}
-      <FillButton onClick={refreshAll} disabled={refreshing || inlineWorking} loading={refreshing} loadingLabel="Checking…" label={connection.actionLabel} secondary={primaryAction !== 'connection'} />
+  <div class="sheet">
+    {#if phase.name === 'unavailable'}
+      <StatusCard title={phase.title} message={phase.message} />
     {/if}
-  {:else if pageFillable}
-    <FillButton onClick={fill} disabled={!desktopFillAvailable} loading={fillWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, page.kind === 'username' ? 'Fill username' : 'Fill login')} secondary={primaryAction !== 'login'} />
-  {/if}
-  {#if fillFeedback}<p class="fill-feedback" role="status">{fillFeedback}</p>{/if}
 
-  {#if !desktopNeedsRecovery && identityFields.length > 0}
-    <FillButton onClick={fillIdentity} disabled={!desktopFillAvailable} loading={identityWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Fill identity')} secondary={primaryAction !== 'identity'} />
-  {/if}
-  {#if identityFeedback}<p class="fill-feedback" role="status">{identityFeedback}</p>{/if}
-
-  {#if !desktopNeedsRecovery && cardFields.length > 0}
-    <FillButton onClick={fillCard} disabled={!desktopFillAvailable} loading={cardWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Fill card')} secondary={primaryAction !== 'card'} />
-  {/if}
-  {#if cardFeedback}<p class="fill-feedback" role="status">{cardFeedback}</p>{/if}
-
-  {#if !desktopNeedsRecovery && codeKind !== null}
-    <FillButton onClick={fillCode} disabled={!desktopFillAvailable} loading={codeWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Fill code')} secondary={primaryAction !== 'code'} />
-  {/if}
-  {#if codeFeedback}<p class="fill-feedback" role="status">{codeFeedback}</p>{/if}
-
-  <section class="inline-access">
-    {#if !inlineGlobalEnabled}
-      <div>
-        <strong>Show Sesame on login fields</strong>
-        <p>{inlineActivationFailed ? 'Sesame could not start the login button.' : inlineLegacyAccess ? 'Expand access to all HTTPS sites.' : 'This allows access to all HTTPS sites.'}</p>
+    <section class="page panel">
+      <div class="site" aria-live="polite">
+        <h2 class="title" class:long={pageTitle.length > 24}>{pageTitle}</h2>
+        {#if pageLine}<p class:seeking={page.kind === 'checking'}>{pageLine}</p>{/if}
       </div>
-      <button type="button" disabled={inlineWorking} on:click={enableInlineEverywhere}>{inlineWorking ? 'Enabling…' : inlineActivationFailed ? 'Try again' : 'Enable'}</button>
-    {:else}
-      <strong role="status">{inlineSitePaused ? 'Paused on this site' : 'Available on login fields'}</strong>
-      {#if activeOrigin}
-        <button type="button" disabled={inlineWorking} on:click={toggleSitePause}>{inlineSitePaused ? 'Resume' : 'Pause here'}</button>
-      {/if}
-    {/if}
-    {#if inlineFeedback}<p class="inline-feedback" role="status">{inlineFeedback}</p>{/if}
-  </section>
 
-  <details class="shortcuts">
-    <summary>Keyboard shortcuts</summary>
-    <Shortcuts />
-  </details>
-  {#if phase.name === 'unavailable'}
-    <Diagnostics diagnostic={$popupState.diagnostic} pageDiagnostic={$popupState.pageDiagnostic} />
-  {/if}
-  <footer>
+      {#if page.kind === 'checking' && !desktopNeedsRecovery}
+        <div class="ghost" aria-hidden="true"></div>
+      {:else}
+        <div class="actions">
+          {#if !desktopNeedsRecovery && pendingKind}
+            <div class="group" aria-live="polite">
+              <p class="waiting">{GENERATED_MESSAGES.waiting[pendingKind]}</p>
+              <FillButton onClick={acceptPending} disabled={!desktopFillAvailable} loading={pendingWorking} loadingLabel="Telling Sesame…" label="The site accepted it" />
+            </div>
+          {:else if !desktopNeedsRecovery && (page.kind === 'registration' || page.kind === 'password-change')}
+            <div class="group">
+              <label class="format">
+                <span>Password format</span>
+                <select bind:value={passwordChoice} disabled={registrationWorking || changeWorking} aria-label="Password format">
+                  {#each REGISTRATION_CHOICES as [value, label] (value)}
+                    <option {value}>{label}</option>
+                  {/each}
+                </select>
+              </label>
+              {#if page.kind === 'registration'}
+                <FillButton onClick={createPassword} disabled={!desktopFillAvailable} loading={registrationWorking} loadingLabel="Creating…" label={pageActionLabel(desktopState, 'Create password')} />
+              {:else}
+                <FillButton onClick={changePassword} disabled={!desktopFillAvailable} loading={changeWorking} loadingLabel="Creating…" label={pageActionLabel(desktopState, 'Change password')} />
+              {/if}
+            </div>
+          {/if}
+          <Feedback text={pendingFeedback} />
+          {#if saveArmed}
+            <FillButton onClick={saveLogin} loading={saveWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Save this login')} secondary={primaryAction !== 'save'} />
+          {/if}
+          <Feedback text={saveFeedback} />
+          {#if desktopNeedsOpening}
+            {#if connection.action === 'install' || connection.action === 'update'}
+              <FillButton onClick={openDesktopDownload} label={connection.actionLabel} secondary={primaryAction !== 'connection'} />
+            {:else if connection.action === 'open-desktop'}
+              <FillButton
+                onClick={openDesktop}
+                disabled={checkingDesktop}
+                loading={desktopOpening}
+                loadingLabel={desktopState === 'desktop-locked' ? 'Opening Sesame…' : 'Starting Sesame…'}
+                label={connection.actionLabel}
+                secondary={primaryAction !== 'connection'}
+              />
+            {:else if connection.action === 'reload'}
+              <FillButton onClick={reloadExtension} label={connection.actionLabel} secondary={primaryAction !== 'connection'} />
+            {:else if connection.action === 'retry'}
+              <FillButton onClick={refreshAll} disabled={refreshing || inlineWorking} loading={refreshing} loadingLabel="Checking…" label={connection.actionLabel} secondary={primaryAction !== 'connection'} />
+            {/if}
+          {:else if pageFillable}
+            <FillButton onClick={fill} disabled={!desktopFillAvailable} loading={fillWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, page.kind === 'username' ? 'Fill username' : 'Fill login')} secondary={primaryAction !== 'login'} done={fillFeedback === FILLED ? fillFeedback : ''} />
+          {/if}
+          {#if fillFeedback !== FILLED || desktopNeedsOpening || !pageFillable}<Feedback text={fillFeedback} />{/if}
+
+          {#if !desktopNeedsRecovery && (identityFields.length > 0 || cardFields.length > 0 || codeKind !== null)}
+            <div class="more" class:stacked={desktopState !== 'ready' || identityWorking || cardWorking || codeWorking}>
+              {#if identityFields.length > 0}
+                <FillButton onClick={fillIdentity} disabled={!desktopFillAvailable} loading={identityWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Fill identity')} secondary={primaryAction !== 'identity'} done={identityFeedback === IDENTITY_FILLED ? 'Filled' : ''} />
+              {/if}
+              {#if cardFields.length > 0}
+                <FillButton onClick={fillCard} disabled={!desktopFillAvailable} loading={cardWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Fill card')} secondary={primaryAction !== 'card'} done={cardFeedback === CARD_FILLED ? 'Filled' : ''} />
+              {/if}
+              {#if codeKind !== null}
+                <FillButton onClick={fillCode} disabled={!desktopFillAvailable} loading={codeWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Fill code')} secondary={primaryAction !== 'code'} />
+              {/if}
+            </div>
+          {/if}
+          {#if identityFeedback !== IDENTITY_FILLED}<Feedback text={identityFeedback} />{/if}
+          {#if cardFeedback !== CARD_FILLED}<Feedback text={cardFeedback} />{/if}
+          <Feedback text={codeFeedback} />
+        </div>
+      {/if}
+    </section>
+
+    <section class="inline-access">
+      {#if !inlineGlobalEnabled}
+        <div>
+          <strong>Show Sesame on login fields</strong>
+          <p>{inlineActivationFailed ? 'Sesame could not start the login button.' : inlineLegacyAccess ? 'Expand access to all HTTPS sites.' : 'This allows access to all HTTPS sites.'}</p>
+        </div>
+        <button class="btn small" type="button" disabled={inlineWorking} on:click={enableInlineEverywhere}>{inlineWorking ? 'Enabling…' : inlineActivationFailed ? 'Try again' : 'Enable'}</button>
+      {:else}
+        <strong role="status">{inlineSitePaused ? 'Paused on this site' : 'Available on login fields'}</strong>
+        {#if activeOrigin}
+          <button class="btn small" type="button" disabled={inlineWorking} on:click={toggleSitePause}>{inlineSitePaused ? 'Resume' : 'Pause here'}</button>
+        {/if}
+      {/if}
+      {#if inlineFeedback}<p class="inline-feedback" role="status">{inlineFeedback}</p>{/if}
+    </section>
+
+    <details class="fold">
+      <summary><Icon name="chevron" size={16} />Keyboard shortcuts</summary>
+      <Shortcuts />
+    </details>
+    {#if phase.name === 'unavailable'}
+      <Diagnostics diagnostic={$popupState.diagnostic} pageDiagnostic={$popupState.pageDiagnostic} />
+    {/if}
+  </div>
+
+  <footer class="on-frame">
     <nav aria-label="Help">
       <a href={SESAME_LINKS.support} target="_blank" rel="noopener noreferrer">Support</a>
       <a href={SESAME_LINKS.privacy} target="_blank" rel="noopener noreferrer">Privacy</a>
@@ -785,38 +807,29 @@
 </main>
 
 <style>
-  main { padding: var(--space-4); }
-  .page-context { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; margin: 10px 0; padding: 11px; border: 0; border-radius: var(--radius-lg); background: var(--helper-panel); }
-  .page-context strong { display: block; overflow-wrap: anywhere; font-size: var(--type-3); font-weight: var(--weight-bold); }
-  .page-context p, .inline-access p, .fill-feedback { margin: 2px 0 0; color: var(--text-muted); font-size: var(--type-2); line-height: 1.45; }
-  .page-badge { max-width: 84px; padding: 4px 7px; border-radius: var(--radius-pill); color: var(--text-muted); background: var(--helper-field); font-size: var(--type-1); font-weight: var(--weight-bold); text-align: center; }
-  .page-context.success .page-badge { color: var(--accent-link); background: var(--tint); }
-  .page-context.warning .page-badge { color: var(--warn-text); background: var(--warn-bg); }
-  .inline-access { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; margin-top: var(--space-4); padding-block: var(--space-3); border-block: 1px solid var(--border); }
+  .sheet { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); margin: 0 .375rem; padding: .625rem .625rem var(--space-3); animation: sheet-in var(--t-in) var(--glide) both; }
+  .page { display: grid; grid-template-columns: minmax(0, 1fr); gap: .875rem; padding: .875rem; }
+  .site { min-width: 0; padding: .125rem .125rem 0; }
+  .site h2 { min-height: 1.75rem; font-size: 1.375rem; line-height: 1.24; }
+  .site h2.long { font-size: 1.125rem; }
+  .site p { margin-top: .1875rem; color: var(--text-muted); font-size: var(--type-2); }
+  .seeking { animation: breathe 1.3s ease-in-out infinite; }
+  .ghost { height: var(--control-lg); border-radius: var(--radius-key); background: var(--soft); animation: breathe 1.3s ease-in-out infinite; }
+  .actions, .group { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  .actions:not(:has(> *)) { display: none; }
+  .actions { animation: appear var(--t-mid) ease both; }
+  .more { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.25rem, 1fr)); gap: var(--space-2); }
+  .more.stacked { grid-template-columns: minmax(0, 1fr); }
+  .more :global(.btn) { min-height: 2.375rem; padding-inline: var(--space-2); white-space: nowrap; }
+  .waiting { margin-bottom: .25rem; padding-inline: .125rem; color: var(--text-2); }
+  .format { display: flex; white-space: nowrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding-left: .125rem; color: var(--text-2); }
+  .format select { min-width: 0; flex: 0 1 11rem; }
+  .inline-access { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-3); align-items: center; min-height: 2.25rem; padding: 0 var(--space-2) 0 var(--space-4); }
   .inline-access strong { font-weight: var(--weight-medium); }
-  .inline-access > button { min-width: 62px; border: 0; border-radius: var(--radius-pill); padding: 6px 10px; color: var(--text); background: var(--button-secondary-bg); font-size: var(--type-2); font-weight: var(--weight-medium); cursor: pointer; transition: background-color .16s ease, color .16s ease, transform .1s ease; }
-  .inline-access > button:active { transform: scale(.95); }
-  .shortcuts { margin-top: var(--space-3); color: var(--text-muted); }
-  summary { display: flex; align-items: center; gap: var(--space-2); cursor: pointer; list-style: none; }
-  summary::before { content: ''; width: 5px; height: 5px; margin-inline: 3px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
-  details[open] summary::before { transform: rotate(45deg); }
-  .inline-access > button:disabled { cursor: wait; opacity: .6; }
-  .inline-access > button:disabled:active { transform: none; }
-  .inline-feedback { grid-column: 1 / -1; }
-  .generate-controls { display: grid; gap: var(--space-2); }
-  .password-format { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); font-size: var(--type-2); color: var(--text-muted); }
-  .password-format select { min-height: var(--control-h-sm); border: 1px solid var(--border-input); border-radius: var(--radius-sm); padding: 0 var(--space-2); color: var(--helper-heading); background: var(--helper-panel); font: var(--weight-medium) var(--type-2) var(--font-ui); cursor: pointer; }
-  .password-format select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-  .generate-button { width: 100%; min-height: var(--control-h-md); border: 1px solid transparent; border-radius: var(--control-radius); padding: 0 var(--control-px-md); color: var(--on-accent); background: var(--accent); font-weight: var(--control-weight); cursor: pointer; box-shadow: var(--button-shadow); transition: var(--control-transition); }
-  .generate-button:hover:not(:disabled) { background: var(--accent-hover); }
-  .generate-button:active:not(:disabled) { background: var(--accent-active); box-shadow: var(--button-shadow-pressed); transform: var(--control-press); }
-  .pending-password { display: grid; gap: 8px; margin-top: 12px; border-top: 1px solid var(--border); padding-top: 12px; }
-  .pending-password p { margin: 0; color: var(--text); font-size: var(--type-3); line-height: 1.45; }
-  .generate-button:disabled { cursor: wait; opacity: var(--control-disabled); }
-  .fill-feedback { overflow-wrap: anywhere; min-height: 15px; margin: 7px 3px 0; }
-  footer { margin-top: var(--space-4); }
-  footer nav { display: flex; gap: var(--space-3); }
-  footer a { color: var(--text-muted); text-underline-offset: 2px; }
-  footer a:hover { color: var(--helper-heading); }
-  footer a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-sm); }
+  .inline-access p { margin-top: .0625rem; color: var(--text-muted); font-size: var(--type-2); }
+  .inline-access .inline-feedback { grid-column: 1 / -1; color: var(--warn-text); }
+  .fold { margin-top: -.375rem; padding: 0 var(--space-4); }
+  footer nav { display: flex; gap: var(--space-4); padding: .625rem 1.375rem .75rem; }
+  footer a { border-radius: .25rem; color: var(--frame-ink-2); font-size: var(--type-2); text-decoration: none; transition: color var(--t-fast) ease; }
+  footer a:hover { color: var(--frame-ink); text-decoration: underline; text-underline-offset: .1875rem; }
 </style>

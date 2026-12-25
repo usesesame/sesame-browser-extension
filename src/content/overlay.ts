@@ -41,50 +41,53 @@ export { REGISTRATION_CHOICES, registrationChoiceStyle }
 const CONFIRMATION_MS = 2_800
 
 // Static stylesheet set via textContent, never parsed as markup.
-const OVERLAY_CSS = `
+export const OVERLAY_CSS = `
         :host{all:initial;opacity:1 !important}
         ${OVERLAY_TOKEN_CSS}
-        .card{box-sizing:border-box;display:inline-flex;flex-wrap:wrap;max-width:calc(100vw - 16px);align-items:center;gap:8px;padding:6px 8px 6px 6px;
-          font-family:var(--font-ui);background:var(--surface);color:var(--text-heading);
-          border:1px solid var(--border);border-radius:var(--radius-md);box-shadow:var(--shadow-pop)}
+        .card{box-sizing:border-box;display:inline-flex;flex-wrap:wrap;max-width:calc(100vw - 16px);align-items:center;gap:6px;padding:6px;
+          font-family:var(--font-ui);font-size:var(--type-3);line-height:1.2;background:var(--surface);color:var(--text);
+          border-radius:15px;box-shadow:var(--shadow-pop)}
         .card:has(.status:not(:empty)){flex-wrap:wrap;max-width:calc(100vw - 32px)}
-        .mark{display:inline-grid;place-items:center;width:22px;height:22px;flex:0 0 22px;border-radius:var(--radius-sm);
-          background:var(--gold);color:var(--gold-mark-text)}
-        .mark svg{display:block;width:17px;height:17px}
-        button{font-family:inherit;min-height:28px}
-        .fill{border:0;border-radius:var(--radius-sm);padding:6px 12px;cursor:pointer;
-          background:var(--accent);color:var(--on-accent);box-shadow:var(--button-shadow);
-          font-size:var(--type-2);font-weight:var(--weight-medium);white-space:nowrap;
-          transition:background-color .16s ease,box-shadow .16s ease,transform .1s ease}
-        .fill:hover{background:var(--accent-hover)}
-        .fill:active:not(:disabled){transform:scale(.97);background:var(--accent-active);box-shadow:var(--button-shadow-pressed)}
-        .fill:disabled{opacity:.5;cursor:default}
-        .choice{border:0;border-radius:var(--radius-sm);padding:5px 10px;
-          background:var(--button-secondary-bg);color:var(--text-heading);cursor:pointer;
-          font-family:inherit;font-size:var(--type-2)}.choice[hidden]{display:none}
-        .choice:disabled{opacity:.5;cursor:default}
-        .choice:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
-        .identity{border:0;border-radius:var(--radius-sm);padding:6px 10px;
-          background:var(--button-secondary-bg);color:var(--text-heading);
-          cursor:pointer;font-size:var(--type-2);font-weight:var(--weight-medium);white-space:nowrap}.identity[hidden]{display:none}
-        .identity:disabled{opacity:.5;cursor:default}
-        .code{border:0;border-radius:var(--radius-sm);padding:6px 10px;
-          background:var(--button-secondary-bg);color:var(--text-heading);
-          cursor:pointer;font-size:var(--type-2);font-weight:var(--weight-medium);white-space:nowrap}.code[hidden]{display:none}
-        .code:disabled{opacity:.5;cursor:default}
-        .identity:hover:not(:disabled),.choice:hover:not(:disabled),.code:hover:not(:disabled){background:var(--button-secondary-hover-bg)}
-        .identity:active:not(:disabled),.choice:active:not(:disabled),.code:active:not(:disabled){transform:scale(.97)}
-        .status{min-width:0;max-width:220px;overflow-wrap:anywhere;color:var(--text-muted);font-size:var(--type-2);line-height:1.3}
-        .status:empty{position:absolute}
-        .status.complete{font-size:var(--type-3);font-weight:var(--weight-medium);color:var(--on-accent)}
-        .status.complete::before{content:'';display:inline-block;width:6px;height:12px;margin:0 12px 1px 2px;
-          border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+        .mark{display:inline-grid;place-items:center;width:30px;height:32px;flex:0 0 30px;color:var(--accent-link)}
+        .mark svg{display:block;width:32px;height:32px}
+        button,select{font:inherit;box-sizing:border-box;min-height:32px;margin:0;border:0;border-radius:9px;padding:0 12px 1px;
+          background-color:var(--soft);color:var(--text);cursor:pointer;font-weight:var(--weight-bold);white-space:nowrap;
+          transition:background-color var(--t-fast) ease,color var(--t-fast) ease,transform var(--t-mid) var(--ease-out)}
+        [hidden]{display:none}
+        .fill{background-color:var(--gold);color:var(--gold-ink)}
+        .fill:hover{background-color:var(--gold-hover)}
+        .fill:active:not(:disabled){background-color:var(--gold-press)}
+        :is(.identity,.choice,.code):hover:not(:disabled){background-color:var(--soft-hover)}
+        :is(.identity,.choice,.code):active:not(:disabled){background-color:var(--soft-press)}
+        button:active:not(:disabled){transform:scale(.98);transition-duration:var(--t-press)}
+        :is(.fill,.identity,.choice,.code):disabled{background-color:var(--off);color:var(--off-ink);cursor:default}
+        .choice{appearance:none;padding-right:28px;font-weight:var(--weight-medium);
+          background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);
+          background-position:right 15px center,right 11px center;background-size:4px 4px;background-repeat:no-repeat}
+        .choice option{background-color:var(--surface);color:var(--text)}
+        .card:has(.choice:not([hidden])){width:320px}
+        .card:has(.choice:not([hidden])) .fill{flex:1}
+        .card:has(.choice:not([hidden])) .close{order:1}
+        .card:has(.choice:not([hidden])) :is(.choice,.identity){order:2;flex:1 1 auto}
+        .card:has(.choice:not([hidden])) .identity{order:3}
+        .card:has(.choice:not([hidden])) .status:not(:empty){order:4;flex:1 0 100%;max-width:none}
+        .status{min-width:0;max-width:220px;overflow-wrap:anywhere;padding-inline:4px;color:var(--text-2);font-size:var(--type-2);line-height:1.35}
+        .status:empty{position:absolute;padding:0}
+        .status.complete{font-size:var(--type-3);font-weight:var(--weight-bold);color:var(--stage-ink)}
+        .status.complete::before{content:'';display:inline-block;width:5px;height:10px;margin:0 11px 1px 3px;
+          border:solid var(--gold);border-width:0 2px 2px 0;transform:rotate(45deg)}
         .card:has(.complete) .mark,.card:has(.complete) .close{display:none}
-        .card:has(.complete){padding:10px 18px;background:var(--accent);border-color:var(--button-edge)}
+        .card:has(.complete){min-height:44px;padding:0 16px 0 14px;background:var(--stage)}
+        .card button:focus-visible,.choice:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+        .close{display:inline-grid;place-items:center;width:28px;min-height:28px;height:28px;border-radius:8px;padding:0 0 1px;
+          background-color:transparent;color:var(--text-muted);font-size:18px;font-weight:400;line-height:1}
+        .close:hover{background-color:var(--control-active);color:var(--text)}
         @media (prefers-reduced-motion:no-preference){
-          .card:has(.complete){animation:confirmation ${CONFIRMATION_MS}ms ease both}
-          .status.complete::before{animation:checkmark .28s ease-out .08s backwards}
+          .card{animation:arrive var(--t-mid) var(--ease-out)}
+          .card:has(.complete){animation:arrive var(--t-mid) var(--ease-out),confirmation ${CONFIRMATION_MS}ms ease both}
+          .status.complete::before{animation:checkmark .32s var(--glide) .08s backwards}
         }
+        @keyframes arrive{from{transform:translateY(-6px)}}
         @keyframes confirmation{
           0%{opacity:0;transform:scale(.94)}
           6%,92%{opacity:1;transform:scale(1)}
@@ -92,11 +95,8 @@ const OVERLAY_CSS = `
         }
         @keyframes checkmark{
           from{opacity:0;transform:rotate(45deg) scale(.4)}
-          65%{opacity:1;transform:rotate(45deg) scale(1.25)}
           to{opacity:1;transform:rotate(45deg) scale(1)}
-        }
-        .card button:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
-        .close{border:0;background:transparent;color:var(--text-faint);cursor:pointer;font-size:var(--type-3);line-height:1;display:inline-grid;place-items:center;width:24px;height:24px;padding:0}`
+        }`
 
 export interface OverlayOptions {
   onFillRequest(): Promise<unknown> | unknown
