@@ -156,7 +156,7 @@
     {#each [4, 3, 2, 1] as step (step)}<span class="step step-{step}" aria-hidden="true"></span>{/each}
     <span class="face" aria-hidden="true"></span>
 
-    <div class="key">{#key view.ready}<Mark size={66} turning={desktop.status === 'checking'} />{/key}</div>
+    <div class="key">{#key view.ready}<Mark size={66} />{/key}</div>
 
     <section class="intro" aria-live="polite">
       <h1 class="title">{view.headline}</h1>

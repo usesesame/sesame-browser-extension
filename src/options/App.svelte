@@ -280,7 +280,7 @@
 
 <div class="page">
   <header>
-    <Mark size={44} turning={checking} />
+    <Mark size={44} />
     <h1 class="title">Sesame settings</h1>
   </header>
 

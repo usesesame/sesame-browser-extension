@@ -197,6 +197,7 @@
       }
     }
     identityFields = []
+    identityFeedback = ''
     cardFields = []
     cardFeedback = ''
     codeKind = null

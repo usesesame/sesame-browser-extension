@@ -10,7 +10,7 @@
 </script>
 
 <header class="on-frame">
-  <Mark size={34} turning={refreshing} />
+  <Mark size={34} />
   <div class="names">
     <h1>Sesame</h1>
     {#if subtitle}

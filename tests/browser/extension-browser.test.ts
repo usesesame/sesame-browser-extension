@@ -2941,6 +2941,69 @@ describe('extension browser suite', () => {
     } finally {
       await popup.close()
     }
+  }, 20_000)
+
+  it.each(['Fill card', 'Fill code', 'Check desktop connection and page again'])('does not play the note of a filled identity again after %s', async (next) => {
+    const popup = await openReadyPopup(new URL(worker.url()).host, 42, 'https://example.test/checkout')
+    try {
+      await popup.evaluate(() => {
+        const runtime = chrome.runtime as unknown as {
+          sendMessage: (message: { type: string }) => Promise<unknown>
+          connect: (options: { name: string }) => unknown
+        }
+        const connected = runtime.sendMessage
+        runtime.sendMessage = async (message) => message.type === 'sesame:inspect-surfaces'
+          ? {
+              state: 'checked',
+              purpose: 'login',
+              login: { state: 'ready', hasUsernameField: true, hasPasswordField: true },
+              identity: { state: 'ready', fields: ['email', 'phone'] },
+              card: { state: 'ready', fields: ['number', 'csc'] },
+              oneTimeCode: { state: 'ready', kind: 'single' },
+            }
+          : message.type === 'sesame:connect' ? connected(message) : {}
+        runtime.connect = ({ name }) => ({
+          onMessage: {
+            addListener: (answer: (message: unknown) => void) => {
+              if (name === 'sesame:identity-fill') setTimeout(() => answer({ ok: true }), 0)
+            },
+          },
+          onDisconnect: { addListener: () => undefined },
+          postMessage: () => undefined,
+          disconnect: () => undefined,
+        })
+      })
+      await recheckPopup(popup)
+      const notes = popup.locator('.more .fill-feedback')
+      await popup.getByRole('button', { name: 'Fill identity', exact: true }).click()
+      await expect.poll(() => notes.allInnerTexts()).toEqual([expect.stringContaining('Identity filled')])
+      await popup.getByRole('button', { name: next, exact: true }).click()
+      await expect.poll(() => notes.count()).toBe(0)
+      await popup.locator('.more').waitFor()
+      expect(await notes.count()).toBe(0)
+    } finally {
+      await popup.close()
+    }
+  })
+
+  it('turns only the refresh icon during a check', async () => {
+    const popup = await openReadyPopup(new URL(worker.url()).host, 42, 'https://example.test/account')
+    try {
+      await popup.evaluate(() => Promise.all(document.getAnimations().map((motion) => motion.finished)))
+      await popup.evaluate(() => {
+        const runtime = chrome.runtime as unknown as { sendMessage: () => Promise<unknown> }
+        runtime.sendMessage = () => new Promise(() => undefined)
+      })
+      await popup.getByRole('button', { name: 'Check desktop connection and page again', exact: true }).click()
+      const turning = () => popup.evaluate(() => document.getAnimations()
+        .filter((motion) => motion.playState === 'running')
+        .map((motion) => (motion.effect as KeyframeEffect).target)
+        .filter((element) => element?.closest('header') && element.tagName === 'svg')
+        .map((element) => element!.parentElement!.getAttribute('title') ?? element!.parentElement!.className))
+      await expect.poll(turning).toEqual(['Check again'])
+    } finally {
+      await popup.close()
+    }
   })
 
   it.each([
