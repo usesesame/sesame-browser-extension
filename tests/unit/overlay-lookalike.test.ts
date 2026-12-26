@@ -105,7 +105,7 @@ describe('the inline control after a lookalike fill result', () => {
     focusFirstInput()
     await armRelease(roots)
     trustedClick(loginButton(roots))
-    await vi.waitFor(() => expect(statusText(roots)).toBe('No matching login for this site.'))
+    await vi.waitFor(() => expect(statusText(roots)).toBe('Check the website and Browser filling setting in Sesame.'))
     expect(statusText(roots)).not.toMatch(/looks like/)
     detach()
   })

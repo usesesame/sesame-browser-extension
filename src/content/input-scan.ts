@@ -1,5 +1,6 @@
 // Walks the light DOM and open shadow roots; closed shadow roots are unreachable by design.
 export interface InputScanOptions {
+  visit?: (element: Element) => void
   maxDepth?: number
   maxNodes?: number
 }
@@ -58,8 +59,8 @@ function walkControls(
   const pending: PendingRoot[] = [{ root, depth: 0 }]
   let visited = 0
 
-  while (pending.length > 0) {
-    const current = pending.shift()!
+  for (let index = 0; index < pending.length; index++) {
+    const current = pending[index]
     const walkerDocument = current.root.ownerDocument ?? document
     const walker = walkerDocument.createTreeWalker(current.root, NodeFilter.SHOW_ELEMENT)
     for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
@@ -69,15 +70,18 @@ function walkControls(
           : { inputs, shadowRoots, truncated: true }
       }
       visited += 1
-      if (node instanceof HTMLInputElement) inputs.push(node)
-      if (withControls
-        && (node instanceof HTMLInputElement
-          || node instanceof HTMLSelectElement
-          || node instanceof HTMLTextAreaElement)) {
+      const element = node as Element
+      const tag = element.localName
+      options.visit?.(element)
+      if (tag === 'input' && node instanceof HTMLInputElement) {
+        inputs.push(node)
+        if (withControls) controls.push(node)
+      } else if (withControls && ((tag === 'select' && node instanceof HTMLSelectElement)
+        || (tag === 'textarea' && node instanceof HTMLTextAreaElement))) {
         controls.push(node)
       }
-      const shadowRoot = (node as Element).shadowRoot
-      if (!shadowRoot) continue
+      const shadowRoot = element.shadowRoot
+      if (!shadowRoot || !(shadowRoot instanceof ShadowRoot)) continue
       if (current.depth >= maxDepth) {
         return withControls
           ? { inputs, controls, shadowRoots, truncated: true }
@@ -93,33 +97,6 @@ function walkControls(
     : { inputs, shadowRoots, truncated: false }
 }
 
-export function collectInputsOfType(
-  root: ScanRoot,
-  type: string,
-  options: InputScanOptions = {},
-): InputScanResult {
-  const scan = collectInputs(root, options)
-  const wanted = type.toLowerCase()
-  return { ...scan, inputs: scan.inputs.filter((input) => input.type.toLowerCase() === wanted) }
-}
-
-export function labelsForInput(input: HTMLInputElement): HTMLLabelElement[] {
-  const labels: HTMLLabelElement[] = []
-  const root = queryRoot(input.getRootNode())
-  if (input.id && root) {
-    for (const label of root.querySelectorAll<HTMLLabelElement>(`label[for="${CSS.escape(input.id)}"]`)) {
-      labels.push(label)
-    }
-  }
-  const wrapping = input.closest('label')
-  if (wrapping && !labels.includes(wrapping)) labels.push(wrapping)
-  return labels
-}
-
-function queryRoot(root: Node): ParentNode | null {
-  return typeof (root as ParentNode).querySelectorAll === 'function' ? (root as ParentNode) : null
-}
-
 export function eventTargetInput(event: Event): HTMLInputElement | null {
   const target = event.composedPath()[0] ?? event.target
   return target instanceof HTMLInputElement ? target : null
@@ -127,4 +104,45 @@ export function eventTargetInput(event: Event): HTMLInputElement | null {
 
 function scanLimit(value: number | undefined, fallback: number): number {
   return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : fallback
+}
+
+export function focusedControl(): FormControl | null {
+  let active = document.activeElement
+  for (let depth = 0; active && depth < DEFAULT_MAX_SCAN_DEPTH; depth++) {
+    const inner = active.shadowRoot?.activeElement
+    if (!inner) break
+    active = inner
+  }
+  return active instanceof HTMLInputElement || active instanceof HTMLSelectElement || active instanceof HTMLTextAreaElement
+    ? active : null
+}
+
+export function tokens(value: string): string[] {
+  return (value ?? '').slice(0, 512).toLowerCase().split(/\s+/).filter(Boolean)
+}
+
+export function shortText(element: Element): string {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
+  let result = ''
+  for (let i = 0; i < 32 && result.length < 512; i++) {
+    const node = walker.nextNode()
+    if (!node) break
+    if (node instanceof Text && !node.parentElement?.closest('a,script,style,textarea,select,button[type="button"],[role="link"]')) {
+      result += ' ' + node.substringData(0, 512 - result.length)
+    }
+  }
+  return result
+}
+
+export function labelText(input: FormControl): string {
+  const labels = input.labels
+  let text = ''
+  for (let i = 0; i < 4 && labels?.[i] && text.length < 512; i++) text += ' ' + shortText(labels[i])
+  return text
+}
+
+export function controlText(control: FormControl, labels = labelText(control)): string {
+  return ['name', 'id', 'placeholder', 'aria-label', 'title']
+    .map((key) => control.getAttribute(key)?.slice(0, 512) ?? '')
+    .concat(labels).join(' ')
 }

@@ -1,7 +1,7 @@
-// Reports only origin and bounded booleans; never reads input values or page text.
-import { isVisibleInput } from '../shared/dom'
-import { looksLikeOneTimeCode } from './code-hints'
-import { collectInputs, labelsForInput } from './input-scan'
+// Reports only origin and bounded booleans; never reads input values.
+import { selectedForm } from './page-forms'
+export { isUsernameField } from './page-forms'
+
 export interface LoginSurface {
   ok: true
   origin: string
@@ -9,52 +9,16 @@ export interface LoginSurface {
 
 export type LoginInspection =
   | { ok: true; surface: LoginSurface; hasUsernameField: boolean; hasPasswordField: boolean }
-  | { ok: false; code: 'no-fields' }
+  | { ok: false; code: 'no-fields' | 'multiple-matches' }
 
 export function inspectLoginSurface(): LoginInspection {
-  // A sign-up honeypot is a real input no person can see, and filling it is what the page is watching for.
-  const scan = collectInputs(document)
-  if (scan.truncated) return { ok: false, code: 'no-fields' }
-  const inputs = scan.inputs
-    .filter((input) => isVisibleInput(input, { rejectAriaHiddenAncestor: true, minimumSize: 1 }))
-  const passwordFields = inputs.filter((input) => input.type.toLowerCase() === 'password')
-  const usernameFields = inputs.filter(isUsernameField)
-
-  if (passwordFields.length === 0 && usernameFields.length === 0) {
-    return { ok: false, code: 'no-fields' }
-  }
-
+  const form = selectedForm()
+  if (form === 'multiple-matches' || form?.kind === 'ambiguous') return { ok: false, code: 'multiple-matches' }
+  if (!form || form.kind === 'none') return { ok: false, code: 'no-fields' }
   return {
     ok: true,
     surface: { ok: true, origin: window.location.origin },
-    hasUsernameField: usernameFields.length > 0,
-    hasPasswordField: passwordFields.length > 0,
+    hasUsernameField: Boolean(form.username || form.email),
+    hasPasswordField: Boolean(form.current || form.newPasswords.length),
   }
 }
-
-const USERNAME_HINT = /user|login|signin|sign-in|email|e-mail|account|identifier|handle/
-const NOT_USERNAME_HINT = /search|query|filter|find|coupon|promo|voucher|captcha|one-?time|verification|security-?code|otp/
-
-export function labelText(input: HTMLInputElement): string {
-  return labelsForInput(input).map((label) => label.textContent ?? '').join(' ')
-}
-
-export function isUsernameField(input: HTMLInputElement): boolean {
-  const type = input.type.toLowerCase()
-  const autocomplete = input.autocomplete.toLowerCase().split(/\s+/)
-  if (autocomplete.includes('one-time-code') || type === 'search') return false
-
-  const hints = [
-    input.name,
-    input.id,
-    input.placeholder,
-    input.getAttribute('aria-label') ?? '',
-    labelText(input),
-  ].join(' ').toLowerCase()
-
-  if (NOT_USERNAME_HINT.test(hints) || looksLikeOneTimeCode(hints)) return false
-  if (autocomplete.includes('username') || autocomplete.includes('email')) return true
-  if (type === 'email') return true
-  return (type === 'text' || type === 'tel') && USERNAME_HINT.test(hints)
-}
-

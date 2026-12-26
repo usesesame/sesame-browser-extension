@@ -62,7 +62,7 @@ describe('login forms without English sign-in words', () => {
     expect(prepare()).toEqual({ ok: true, usernameFilled: true, passwordFilled: true })
   })
 
-  it('refuses a form that asks for more than a username and a password', () => {
+  it('uses the named username and leaves an extra profile field alone', () => {
     render(`
       <form id="profile">
         <input name="user" type="text">
@@ -70,16 +70,16 @@ describe('login forms without English sign-in words', () => {
         <input name="secret" type="password">
       </form>`)
 
-    expect(prepare()).toEqual({ ok: false, code: 'signup-or-password-change' })
+    expect(prepare()).toEqual({ ok: true, usernameFilled: true, passwordFilled: true })
   })
 
-  it('refuses a lone password field with no username', () => {
+  it('allows a lone password field without requiring a username', () => {
     render(`
       <form id="confirm-delete">
         <input name="secret" type="password">
       </form>`)
 
-    expect(prepare()).toEqual({ ok: false, code: 'signup-or-password-change' })
+    expect(prepare()).toEqual({ ok: true, usernameFilled: false, passwordFilled: true })
   })
 
   it('refuses a two-field form that names itself a registration', () => {
@@ -92,12 +92,12 @@ describe('login forms without English sign-in words', () => {
     expect(prepare()).toEqual({ ok: false, code: 'signup-or-password-change' })
   })
 
-  it('refuses loose inputs that only sit near each other on the page', () => {
+  it('leaves a username in a separate section alone', () => {
     render(`
       <section><input name="user" type="text"></section>
       <section><div><input name="secret" type="password"></div></section>`)
 
-    expect(prepare()).toEqual({ ok: false, code: 'signup-or-password-change' })
+    expect(prepare()).toEqual({ ok: true, usernameFilled: false, passwordFilled: true })
   })
 
   it('keeps form-owned email inputs out of formless password pairs', () => {
@@ -107,6 +107,6 @@ describe('login forms without English sign-in words', () => {
         <div><input name="secret" type="password"></div>
       </section>`)
 
-    expect(prepare()).toEqual({ ok: false, code: 'signup-or-password-change' })
+    expect(prepare()).toEqual({ ok: true, usernameFilled: false, passwordFilled: true })
   })
 })

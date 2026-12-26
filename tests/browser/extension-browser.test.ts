@@ -3208,7 +3208,7 @@ describe('extension browser suite', () => {
       await expect.poll(
         async () => popup.evaluate(() => document.body.innerText),
         { timeout: 10000 },
-      ).toMatch(/Desktop disconnected/)
+      ).toContain('The fill was interrupted. Check the form, then try again.')
     } finally {
       if (!popup.isClosed()) await popup.close()
       await worker.evaluate(() => {

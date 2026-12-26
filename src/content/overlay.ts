@@ -10,25 +10,15 @@ import {
   identityTargetsInSurface,
   recordIdentityFillAnchor,
 } from './identity-fields'
-import type { IdentitySurfaceScan } from './identity-fields'
 import { cardFieldsForInput } from './card-fields'
 import { oneTimeCodeKindForField } from './one-time-code'
 import { isRecord } from '../shared/values'
-import { isVisibleInput } from '../shared/dom'
-import { FILLED } from '../shared/fill-match'
-import { lookalikeWarningForResult } from '../shared/lookalike-warning'
-import { oneTimeCodeSecondsMessage } from '../shared/one-time-code-copy'
 import {
-  DEFAULT_MAX_SCAN_DEPTH,
-  collectInputs,
-  eventTargetInput,
-} from './input-scan'
-import {
-  inspectPasswordSurface,
-  classifyPasswordFields,
-  visiblePasswordFields,
-  type PasswordSurfaceKind,
-} from './registration'
+  cardFillMessage, changeMessage, createMessage, fillMessage, identityFillMessage, oneTimeCodeMessage, recordString,
+} from '../shared/fill-messages'
+export { cardFillMessage, changeMessage, createMessage, fillMessage, identityFillMessage, oneTimeCodeMessage }
+import { eventTargetInput, focusedControl } from './input-scan'
+import { formOfField, holdPromptField, readPageForms } from './page-forms'
 import {
   RELEASE_BLOCKED_MESSAGE,
   RELEASE_UNSUPPORTED_MESSAGE,
@@ -161,77 +151,28 @@ export interface SafeAnchor {
   plan: OverlayPlan
 }
 
-function overlayPlan(field: HTMLInputElement): OverlayPlan | null {
-  const signInField = isLoginField(field)
-  const identityField = identityFieldForInput(field) !== undefined
-  const cardFields = cardAnchorFields(field, signInField)
-  const codeKind = oneTimeCodeKindForField(field)
-  if (!signInField && !identityField) {
-    if (cardFields.length > 0) return { kind: 'card', cardFields, identityFields: [] }
-    return codeKind ? { kind: 'code', cardFields, identityFields: [] } : null
+function overlayPlan(field: HTMLInputElement, page: ReturnType<typeof readPageForms>): OverlayPlan | null {
+  const { forms, inputs } = page
+  if (!inputs.includes(field)) return null
+  const form = formOfField(forms, field)
+  const credential = form && (field === form.username || field === form.email || field === form.repeatEmail
+    || field === form.current || form.newPasswords.includes(field))
+  if (credential && (form.kind === 'login' || form.kind === 'username')) {
+    return { kind: form.kind, cardFields: [], identityFields: [] }
   }
-
-  const scan = identityField ? identityTargetsInSurface(field) : null
-  const passwordSurface = passwordSurfaceForAnchor(field, scan)
-  const signInKind =
-    signInField && (passwordSurface === 'login' || passwordSurface === 'registration')
-      ? passwordSurface
-      : signInField && passwordSurface === 'none' && isSafeUsernameOnlyAnchor(field)
-        ? 'username'
-        : null
-
-  if (signInKind === 'login') return { kind: 'login', cardFields, identityFields: [] }
-  if (signInKind === 'registration') {
-    const identityFields = identityFieldKeysForTargets((scan ?? identityTargetsInSurface(field)).targets)
-    return { kind: 'registration', cardFields, identityFields }
+  if (credential && form.kind === 'registration') {
+    const identityFields = identityFieldKeysForTargets(identityTargetsInSurface(field, page).targets)
+    return { kind: form.kind, cardFields: [], identityFields }
   }
-  if (signInKind === 'username') {
-    const identityFields = scan ? identityFieldKeysForTargets(scan.targets) : []
-    const identityMode = identityFields.length > 1 && formOf(field) !== null
-    if (identityMode) return { kind: 'identity', cardFields, identityFields }
-    return { kind: 'username', cardFields, identityFields }
+  const cardFields = cardAnchorFields(field, Boolean(credential))
+  if (cardFields.length) return { kind: 'card', cardFields, identityFields: [] }
+  if (oneTimeCodeKindForField(field, inputs)) return { kind: 'code', cardFields, identityFields: [] }
+  if (form?.kind !== 'none' || !identityFieldForInput(field)) return null
+  const identityFields = identityFieldKeysForTargets(identityTargetsInSurface(field, page).targets)
+  if (identityFields.length > 1 || (identityFields.length === 1 && declaresIdentityField(field))) {
+    return { kind: 'identity', cardFields, identityFields }
   }
-
-  const identityFields =
-    passwordSurface === 'none' && cardFields.length === 0 && !codeKind && scan
-      ? identityFieldKeysForTargets(scan.targets)
-      : []
-  const identityMode =
-    identityFields.length > 1 ||
-    (identityFields.length === 1 && declaresIdentityField(field))
-  if (identityMode) return { kind: 'identity', cardFields, identityFields }
-  if (cardFields.length > 0) return { kind: 'card', cardFields, identityFields }
-  if (codeKind) return { kind: 'code', cardFields, identityFields }
   return null
-}
-
-function passwordSurfaceForAnchor(
-  field: HTMLInputElement,
-  scan: IdentitySurfaceScan | null,
-): PasswordSurfaceKind {
-  const form = formOf(field)
-  if (form) {
-    return classifyPasswordFields(visiblePasswordFields().filter((password) => password.form === form))
-  }
-  if (!scan) return inspectPasswordSurface()
-  const root = scan.root
-  if (root) {
-    const inside = visiblePasswordFields().filter((password) => surfaceContains(root, password))
-    if (inside.length > 0) return classifyPasswordFields(inside)
-  }
-  const owner = field.parentElement
-  const nearby = owner
-    ? visiblePasswordFields().filter((password) => owner.contains(password))
-    : []
-  return nearby.length > 0 ? classifyPasswordFields(nearby) : 'none'
-}
-
-function formOf(field: HTMLInputElement): HTMLFormElement | null {
-  return field.form ?? field.closest('form')
-}
-
-function surfaceContains(root: Element | Document | ShadowRoot, element: Element): boolean {
-  return root instanceof Element ? root.contains(element) : element.getRootNode() === root
 }
 
 let sharedHostId: string | undefined
@@ -726,6 +667,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     filling = true
     renderState()
     if (status) status.textContent = waitingStatus()
+    const releaseField = holdPromptField(anchorField)
     try {
       if (registrationMode) {
         const result = await options.onCreatePasswordRequest?.(registrationChoiceStyle(choiceValue))
@@ -743,8 +685,9 @@ export function attachInlineButton(options: OverlayOptions): () => void {
         if (!complete) void refreshCapability(true)
       }
     } catch {
-      if (started === presentation) presentStatus('Sesame could not fill this form.', false)
+      if (started === presentation) presentStatus(registrationMode ? createMessage(null) : fillMessage({ code: 'fill-interrupted' }), false)
     } finally {
+      releaseField()
       filling = false
       renderState()
       positionOverlay()
@@ -796,7 +739,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
       presentStatus(message(result), complete, position)
       if (!complete) void refreshCapability(true)
     } catch {
-      if (started === presentation) presentStatus('Sesame could not fill this form.', false)
+      if (started === presentation) presentStatus(message({ code: 'fill-interrupted' }), false)
     } finally {
       clearIdentityFillAnchor()
       filling = false
@@ -807,8 +750,12 @@ export function attachInlineButton(options: OverlayOptions): () => void {
 
   function refreshFocusedField() {
     if (stopped) return
+    const active = focusedInput()
+    if (!active && !anchorField) return
+    const page = readPageForms()
+    observePageRoots(page.scan.shadowRoots)
     if (anchorField) {
-      const safeAnchor = findSafeAnchor(anchorField)
+      const safeAnchor = findSafeAnchor(anchorField, page)
       if (safeAnchor) {
         if (safeAnchor.plan.kind !== shownKind
           || !sameFields(safeAnchor.plan.identityFields, identityFieldsAvailable)) {
@@ -820,9 +767,8 @@ export function attachInlineButton(options: OverlayOptions): () => void {
       }
       hideOverlay()
     }
-    const active = focusedInput()
     if (active) {
-      const safeAnchor = findSafeAnchor(active)
+      const safeAnchor = findSafeAnchor(active, page)
       if (safeAnchor) showOverlay(safeAnchor)
     }
   }
@@ -832,7 +778,6 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     if (!target) return
     if (filling && isFillFocus(target)) return
     if (target !== dismissedField) dismissedField = null
-    observePageRoots()
     showForField(target)
   }
 
@@ -844,7 +789,9 @@ export function attachInlineButton(options: OverlayOptions): () => void {
   }
 
   function showForField(target: HTMLInputElement) {
-    const safeAnchor = findSafeAnchor(target)
+    const page = readPageForms()
+    observePageRoots(page.scan.shadowRoots)
+    const safeAnchor = findSafeAnchor(target, page)
     if (safeAnchor) showOverlay(safeAnchor)
     else hideOverlay()
   }
@@ -864,10 +811,11 @@ export function attachInlineButton(options: OverlayOptions): () => void {
   const pageObserver = new MutationObserver((records) => {
     if (
       records.some(
-        (record) => record.type === 'childList' || record.target instanceof HTMLInputElement,
+        (record) => record.type === 'childList' || record.target instanceof HTMLInputElement
+          || record.target instanceof HTMLFormElement || record.target instanceof HTMLButtonElement
+          || (record.target instanceof Element && anchorField && record.target.contains(anchorField)),
       )
     ) {
-      if (records.some((record) => record.type === 'childList')) observePageRoots()
       refreshFocusedField()
     } else if (records.some(record => record.target !== host)) {
       schedulePosition()
@@ -891,15 +839,20 @@ export function attachInlineButton(options: OverlayOptions): () => void {
         'style',
         'class',
         'autocomplete',
+        'aria-label',
+        'aria-hidden',
+        'placeholder',
+        'form',
+        'action',
+        'for',
         'name',
         'id',
       ],
     })
   }
 
-  function observePageRoots() {
-    observeRoot(document.documentElement)
-    for (const root of collectInputs(document).shadowRoots) {
+  function observePageRoots(roots: ShadowRoot[]) {
+    for (const root of roots) {
       if (observedRoots.has(root)) continue
       if (observedShadowRoots >= MAX_OBSERVED_SHADOW_ROOTS) return
       observedShadowRoots += 1
@@ -907,7 +860,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     }
   }
 
-  observePageRoots()
+  observeRoot(document.documentElement)
   document.addEventListener('focusin', onFocusIn, true)
   document.addEventListener('input', onInput, true)
   document.addEventListener('focusout', onFocusOut, true)
@@ -961,83 +914,13 @@ export function attachInlineButton(options: OverlayOptions): () => void {
 }
 
 function focusedInput(): HTMLInputElement | null {
-  let active: Element | null = document.activeElement
-  let depth = 0
-  while (active && depth < DEFAULT_MAX_SCAN_DEPTH) {
-    const root = active.shadowRoot
-    if (!root?.activeElement) break
-    active = root.activeElement
-    depth += 1
-  }
+  const active = focusedControl()
   return active instanceof HTMLInputElement ? active : null
 }
 
-export function findSafeAnchor(field: HTMLInputElement): SafeAnchor | null {
-  if (collectInputs(document).truncated) return null
-  if (!isVisibleInput(field) || insidePageLayer(field)) return null
-  const plan = overlayPlan(field)
-  if (!plan) return null
-  if (plan.kind !== 'login' && plan.kind !== 'registration') return { field, plan }
-  const passwords = visiblePasswordFields()
-  if (passwords.length === 0) return null
-  const passwordOwner = ownerOf(passwords[0])
-  if (passwords.some((candidate) => ownerOf(candidate) !== passwordOwner)) return null
-  if (field.type === 'password') {
-    return passwords.includes(field) ? { field, plan } : null
-  }
-  return ownerOf(field) === passwordOwner ? { field, plan } : null
-}
-
-function isSafeUsernameOnlyAnchor(field: HTMLInputElement): boolean {
-  if (field.type === 'password') return false
-  const scan = collectInputs(document)
-  if (scan.truncated) return false
-  const inputs = scan.inputs.filter((input) => isVisibleInput(input))
-  const candidates = inputs.filter(
-    (candidate) => candidate.type !== 'password' && isLoginField(candidate),
-  )
-  if (candidates.length !== 1 || candidates[0] !== field) return false
-  const autocomplete = String(field.autocomplete).toLowerCase().split(/\s+/)
-  const explicit =
-    field.type === 'email' || autocomplete.includes('username') || autocomplete.includes('email')
-  if (!explicit) return false
-  const surface = field.form ?? field.parentElement
-  const controls = surface
-    ? Array.from(
-        surface.querySelectorAll<HTMLElement>('button, input[type="submit"], input[type="button"]'),
-      )
-    : []
-  const hint = [surface, field, ...controls]
-    .map((element) => {
-      if (!element) return ''
-      const named = element as HTMLElement & { name?: string }
-      return `${named.name ?? ''} ${element.id} ${element.className} ${element.getAttribute('aria-label') ?? ''} ${element.getAttribute('title') ?? ''} ${element === field ? '' : (element.textContent ?? '')}`
-    })
-    .join(' ')
-    .toLowerCase()
-  if (/sign[\s_-]?up|register|create[\s_-]?(?:account|password)|reset|forgot/.test(hint))
-    return false
-  return /log[\s_-]?in|sign[\s_-]?in|authenticate|account|identifier|session|continue|next/.test(
-    hint,
-  )
-}
-
-function isLoginField(field: HTMLInputElement): boolean {
-  const type = String(field.type).toLowerCase()
-  if (type === 'password') return true
-  if (!['email', 'text', 'tel'].includes(type)) return false
-  const autocomplete = String(field.autocomplete).toLowerCase()
-  const hint = `${field.name} ${field.id}`.toLowerCase()
-  return (
-    autocomplete === 'username' ||
-    autocomplete === 'email' ||
-    type === 'email' ||
-    /user|login|email|account|identifier/.test(hint)
-  )
-}
-
-function ownerOf(field: HTMLInputElement): Element {
-  return field.form ?? field.parentElement ?? field
+export function findSafeAnchor(field: HTMLInputElement, page = readPageForms()): SafeAnchor | null {
+  const plan = overlayPlan(field, page)
+  return plan && !insidePageLayer(field) ? { field, plan } : null
 }
 
 function loginFilled(result: unknown): boolean {
@@ -1045,165 +928,8 @@ function loginFilled(result: unknown): boolean {
   return (!surface || surface === 'login') && recordString(result, 'state') === 'filled' && !recordString(result, 'code')
 }
 
-export function fillMessage(result: unknown): string {
-  const lookalike = lookalikeWarningForResult(result)
-  if (lookalike) return lookalike
-  if (loginFilled(result)) return FILLED
-  const code = recordString(result, 'code') || recordString(result, 'reason')
-  if (code === 'cancelled') return 'Fill cancelled.'
-  if (code === 'password-limit-too-short') return "This site's password limit is too short."
-  if (code === 'origin-mismatch' || code === 'no-match') return 'No matching login for this site.'
-  if (code === 'protocol-mismatch') return 'Update Sesame to fill this login.'
-  if (code === 'vault-locked' || code === 'locked') return 'Unlock Sesame, then try again.'
-  if (code === 'desktop-unavailable' || code === 'host-not-found')
-    return 'Open Sesame, then try again.'
-  if (/approval-declined/.test(code)) return 'Fill declined.'
-  if (/approval-unavailable|approval-timeout|stale-request/.test(code))
-    return 'Approval expired. Try again.'
-  if (/host-disconnected|host-exited|host-communication-failed|timeout/.test(code)) {
-    return 'Desktop disconnected. Reopen Sesame.'
-  }
-  if (/page-changed|stale-document/.test(code)) return 'The page changed. Try filling again.'
-  if (code === 'field-write-failed')
-    return 'Site blocked the fill. Nothing was submitted.'
-  if (/signup|password-change|multiple|no-fields/.test(code))
-    return 'Sesame cannot fill this form.'
-  return 'Sesame could not fill this form.'
-}
-
 export function cardAnchorFields(field: HTMLInputElement, isSignInField: boolean): CardFieldKey[] {
   return isSignInField ? [] : cardFieldsForInput(field)
-}
-
-export function cardFillMessage(result: unknown): string {
-  if (!isRecord(result)) return 'Sesame could not fill this form.'
-  if (result.ok === true) {
-    const count = Array.isArray(result.filledFields) ? result.filledFields.length : 0
-    return count === 1 ? 'Filled one card field.' : `Filled ${count} card fields.`
-  }
-  const code = recordString(result, 'code')
-  if (code === 'no-fields') return 'No card fields to fill on this form.'
-  if (code === 'untrusted-frame') return 'Sesame does not fill a card in this embedded frame.'
-  if (code === 'insecure-page') return 'Sesame only fills a card on an https page.'
-  if (code === 'card-suggestions-disabled') return 'Card suggestions are disabled in the extension settings.'
-  if (code === 'no-match') return 'Add a card in Sesame.'
-  if (code === 'vault-locked' || code === 'locked') return 'Unlock Sesame, then try again.'
-  if (code === 'desktop-unavailable' || code === 'host-not-found') return 'Open Sesame, then try again.'
-  if (code === 'approval-declined' || code === 'cancelled') return 'Card fill was declined.'
-  if (code === 'approval-timeout' || code === 'approval-unavailable' || code === 'stale-request') {
-    return 'Approval expired. Try again.'
-  }
-  if (code === 'host-disconnected' || code === 'host-exited' || code === 'host-communication-failed' || code === 'timeout') {
-    return 'Desktop disconnected. Reopen Sesame.'
-  }
-  if (code === 'protocol-mismatch') return 'Update Sesame to fill this card.'
-  if (code === 'fill-in-progress') return 'Sesame is busy. Try again shortly.'
-  if (code === 'page-changed' || code === 'stale-document') return 'Page changed. Nothing was filled.'
-  if (code === 'field-write-failed') return 'Site blocked the fill. Nothing was submitted.'
-  return 'Sesame could not fill this form.'
-}
-
-export function oneTimeCodeMessage(result: unknown): string {
-  const remainingSeconds = isRecord(result) && result.ok === true && typeof result.remainingSeconds === 'number'
-    ? result.remainingSeconds
-    : 0
-  const secondsMessage = oneTimeCodeSecondsMessage(remainingSeconds)
-  if (secondsMessage) return secondsMessage
-  const code = recordString(result, 'code')
-  if (code === 'cancelled') return 'Fill cancelled.'
-  if (code === 'no-match') return 'No one-time code is available for this site.'
-  if (code === 'protocol-mismatch') return 'Update Sesame to fill this code.'
-  if (code === 'vault-locked' || code === 'locked') return 'Unlock Sesame, then try again.'
-  if (code === 'desktop-unavailable' || code === 'host-not-found') return 'Open Sesame, then try again.'
-  if (/approval-declined/.test(code)) return 'Fill declined.'
-  if (/approval-unavailable|approval-timeout|stale-request/.test(code)) return 'Approval expired. Try again.'
-  if (/host-disconnected|host-exited|host-communication-failed|timeout/.test(code)) {
-    return 'Desktop disconnected. Reopen Sesame.'
-  }
-  if (/page-changed|stale-document/.test(code)) return 'The page changed. Try filling again.'
-  if (code === 'field-write-failed') return 'Site blocked the fill. Nothing was submitted.'
-  if (/no-fields|multiple-matches/.test(code)) return 'Sesame cannot fill this form.'
-  return 'Sesame could not fill this form.'
-}
-
-export function identityFillMessage(result: unknown): string {
-  if (isRecord(result) && result.ok === true) {
-    return 'Identity filled.'
-  }
-  const code = recordString(result, 'code')
-  if (code === 'no-fields') return 'No identity fields to fill on this form.'
-  if (code === 'stale-document') return 'Page changed. Try again.'
-  if (code === 'field-write-failed') return 'Site blocked the fill. Nothing was submitted.'
-  if (code === 'vault-locked' || code === 'locked') return 'Unlock Sesame, then try again.'
-  if (code === 'no-match') return 'Add an identity in Sesame.'
-  if (code === 'approval-declined' || code === 'cancelled') return 'Fill declined.'
-  if (code === 'approval-timeout') return 'Approval expired. Try again.'
-  if (code === 'multiple-matches') return 'Click in the form you want to fill.'
-  if (code === 'protocol-mismatch') return 'Update Sesame to fill this identity.'
-  if (code === 'origin-mismatch') return 'The page changed. Try filling again.'
-  return fillMessage(result)
-}
-
-const UNCONFIRMED_WRITE_MESSAGE = 'Sesame did not confirm the change. Check your vault before trying again.'
-
-export function createMessage(result: unknown): string {
-  const lookalike = lookalikeWarningForResult(result)
-  if (lookalike) return lookalike
-  if (isRecord(result) && result.ok === true) {
-    return result.usernameFilled === true
-      ? 'Sesame filled your email and password and saved the new login. Submit the form, then confirm in Sesame.'
-      : 'Sesame saved a new login. Submit the form, then confirm in Sesame.'
-  }
-  const code = recordString(result, 'code')
-  if (code === 'write-unconfirmed') return UNCONFIRMED_WRITE_MESSAGE
-  if (code === 'password-change-form') return 'Choose Change password in the Sesame popup for this form.'
-  if (code === 'not-registration-form') return 'This is not a sign-up form.'
-  if (code === 'multiple-matches') return 'Multiple forms found.'
-  if (code === 'pending-version-unsupported') return 'Update the Sesame desktop app to create passwords here.'
-  if (code === 'protocol-mismatch') return 'Update Sesame and the extension, then try again.'
-  if (code === 'password-limit-too-short') return "This site's password limit is too short."
-  if (code === 'vault-locked' || code === 'locked') return 'Unlock Sesame, then try again.'
-  if (code === 'approval-declined' || code === 'cancelled') return 'Nothing was created.'
-  if (code === 'approval-timeout' || code === 'approval-unavailable' || code === 'stale-request') return 'The approval expired. Try again.'
-  if (code === 'desktop-unavailable' || code === 'host-not-found') return 'Open Sesame, then try again.'
-  if (code === 'host-disconnected' || code === 'host-exited' || code === 'host-communication-failed' || code === 'timeout') {
-    return 'Desktop disconnected. Reopen Sesame.'
-  }
-  if (code === 'page-changed' || code === 'stale-document') return 'Page changed. Check your vault.'
-  if (code === 'fill-in-progress') return 'Sesame is busy. Try again shortly.'
-  return 'Sesame could not create a password for this form.'
-}
-
-export function changeMessage(result: unknown): string {
-  const lookalike = lookalikeWarningForResult(result)
-  if (lookalike) return lookalike
-  const code = recordString(result, 'code')
-  if (code === 'write-unconfirmed') return UNCONFIRMED_WRITE_MESSAGE
-  if (code === 'not-password-change-form') return 'This is not a password change form.'
-  if (code === 'no-match') return 'No saved login matches this site.'
-  if (code === 'multiple-matches') return 'Multiple forms found.'
-  if (code === 'pending-version-unsupported') return 'Update the Sesame desktop app to change passwords here.'
-  if (code === 'protocol-mismatch') return 'Update Sesame and the extension, then try again.'
-  if (code === 'password-limit-too-short') return "This site's password limit is too short."
-  if (code === 'vault-locked' || code === 'locked') return 'Unlock Sesame, then try again.'
-  if (code === 'approval-declined') return 'Change declined. Nothing changed.'
-  if (code === 'cancelled') return 'Cancelled. Check your vault for the new password.'
-  if (code === 'approval-timeout' || code === 'approval-unavailable' || code === 'stale-request') return 'The approval expired. Try again.'
-  if (code === 'desktop-unavailable' || code === 'host-not-found') return 'Open Sesame, then try again.'
-  if (code === 'host-disconnected' || code === 'host-exited' || code === 'host-communication-failed' || code === 'timeout') {
-    return 'Desktop disconnected. Reopen Sesame.'
-  }
-  if (code === 'page-changed' || code === 'stale-document') return 'Page changed. Check your vault.'
-  if (code === 'fill-in-progress') return 'Sesame is busy. Try again shortly.'
-  return 'Sesame could not change the password for this form.'
-}
-
-function recordString(value: unknown, key: string): string {
-  return typeof value === 'object' &&
-    value !== null &&
-    typeof (value as Record<string, unknown>)[key] === 'string'
-    ? (value as Record<string, string>)[key]
-    : ''
 }
 
 function sameFields(left: IdentityFieldKey[], right: IdentityFieldKey[]): boolean {

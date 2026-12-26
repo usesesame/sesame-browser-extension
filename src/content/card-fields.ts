@@ -1,8 +1,7 @@
 import type { CardFieldKey } from '../protocol/native'
-import { tokens } from './field-writer'
 import { isVisibleInput } from '../shared/dom'
 import { declaresOneTimeCode, looksLikeOneTimeCode } from './code-hints'
-import { collectInputs, labelsForInput } from './input-scan'
+import { collectInputs, controlText, tokens } from './input-scan'
 
 const AUTOCOMPLETE_TO_FIELDS: Readonly<Record<string, readonly CardFieldKey[]>> = Object.freeze({
   'cc-name': ['cardholderName'],
@@ -14,7 +13,7 @@ const AUTOCOMPLETE_TO_FIELDS: Readonly<Record<string, readonly CardFieldKey[]>> 
 })
 
 export function cardFieldsForAutocomplete(value: string): CardFieldKey[] {
-  return tokens(value).flatMap((token) => AUTOCOMPLETE_TO_FIELDS[token] ?? [])
+  return tokens(value).flatMap((token) => Object.hasOwn(AUTOCOMPLETE_TO_FIELDS, token) ? AUTOCOMPLETE_TO_FIELDS[token] : [])
 }
 
 const CARD_NUMBER_HINT = /\b(?:card|credit|debit|cc)[\s_-]*(?:number|no)\b|\bcardnumber\b/
@@ -42,8 +41,8 @@ export function cardFieldsForInput(input: HTMLInputElement): CardFieldKey[] {
 function hasCardAround(input: HTMLInputElement): boolean {
   if (input.maxLength === SHORT_SECURITY_CODE_LENGTH) return true
   const scope: ParentNode = input.form ?? (input.getRootNode() as ParentNode)
-  if (typeof scope.querySelectorAll !== 'function') return false
-  return Array.from(scope.querySelectorAll('input')).some((other) => other !== input
+  const inputs = scope instanceof HTMLFormElement ? Element.prototype.querySelectorAll.call(scope, 'input') : scope.querySelectorAll('input')
+  return Array.from(inputs as NodeListOf<HTMLInputElement>).some((other) => other !== input && isVisibleInput(other)
     && (cardFieldsForAutocomplete(other.autocomplete).includes('number') || CARD_NUMBER_HINT.test(inputHint(other))))
 }
 
@@ -91,12 +90,5 @@ export function cardFieldKeysForTargets(targets: CardSurfaceTargets): CardFieldK
 }
 
 function inputHint(input: HTMLInputElement): string {
-  return [
-    input.name,
-    input.id,
-    input.placeholder,
-    input.getAttribute('aria-label'),
-    input.getAttribute('title'),
-    ...labelsForInput(input).map((label) => label.textContent),
-  ].join(' ').toLowerCase()
+  return controlText(input).toLowerCase()
 }

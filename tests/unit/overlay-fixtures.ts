@@ -19,7 +19,7 @@ export function promptShown(host: HTMLElement | null): boolean {
 }
 
 export function giveInputsLayout() {
-  for (const input of document.querySelectorAll('input')) {
+  for (const input of document.querySelectorAll('input, button')) {
     input.setAttribute('style', 'opacity:1;display:block;visibility:visible')
     input.getBoundingClientRect = () => ({ width: 180, height: 32, top: 10, left: 10, bottom: 42, right: 190, x: 10, y: 10, toJSON: () => ({}) }) as DOMRect
   }

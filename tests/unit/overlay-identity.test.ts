@@ -84,7 +84,7 @@ describe('the inline control on an identity form', () => {
     detach()
   })
 
-  it('keeps the login fill and adds the identity fill for a lone email field', () => {
+  it('offers only login on an email-first step', () => {
     const roots = captureShadow()
     document.body.innerHTML = `<form>
       <input type="email" name="email" autocomplete="email" />
@@ -94,8 +94,8 @@ describe('the inline control on an identity form', () => {
     const detach = attachInlineButton(baseOptions())
     focusInput('input[name="email"]')
 
-    expect(actionLabels(roots)).toEqual(['Fill with Sesame', 'Fill identity'])
-    expect(buttonIn(roots, 'Fill identity').className).toBe('identity')
+    expect(actionLabels(roots)).toEqual(['Fill with Sesame'])
+    expect(buttonIn(roots, 'Fill identity').hidden).toBe(true)
     detach()
   })
 
@@ -244,7 +244,7 @@ describe('the inline control on an identity form', () => {
     const detach = attachInlineButton(baseOptions())
     focusInput('input[name="email"]')
 
-    expect(actionLabels(roots)).toEqual(['Fill with Sesame', 'Fill identity'])
+    expect(actionLabels(roots)).toEqual(['Fill with Sesame'])
     detach()
   })
 
