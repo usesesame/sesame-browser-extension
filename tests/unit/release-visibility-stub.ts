@@ -65,7 +65,9 @@ export function stubVisibilityObserver(): void {
   }
   documentPrototype.elementFromPoint = function elementFromPoint() {
     const observer = StubVisibilityObserver.instances[StubVisibilityObserver.instances.length - 1]
-    return observer?.observed[observer.observed.length - 1] ?? null
+    const card = observer?.observed[observer.observed.length - 1]
+    const root = card?.getRootNode()
+    return root instanceof ShadowRoot ? root.host : card ?? null
   }
 }
 

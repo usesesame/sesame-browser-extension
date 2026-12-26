@@ -98,7 +98,9 @@ describe('the inline release gate', () => {
     const observer = visibilityObserver()
     expect(observer.options?.trackVisibility).toBe(true)
     expect(observer.options?.delay ?? 0).toBeGreaterThanOrEqual(100)
-    expect(observer.observed).toContain(overlayHost())
+    const card = observer.observed[0]
+    expect(card.className).toBe('card')
+    expect((card.getRootNode() as ShadowRoot).host).toBe(overlayHost())
     detach()
   })
 

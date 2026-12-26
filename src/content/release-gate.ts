@@ -28,7 +28,7 @@ export const RELEASE_UNSUPPORTED_MESSAGE =
 
 export interface ReleaseGate {
   readonly supported: boolean
-  observe(target: Element): void
+  observe(host: Element, shown: Element): void
   rearm(): void
   isOpen(): boolean
   allowsClick(event: MouseEvent): boolean
@@ -94,6 +94,7 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
   let observer: IntersectionObserver | null = null
   let mutationObserver: MutationObserver | null = null
   let observed: Element | null = null
+  let shown: Element | null = null
   let supported = false
   let lastVisible = false
   let confirmed = false
@@ -156,10 +157,10 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
   }
 
   function requestReading() {
-    if (!observer || !observed || readingPending) return
+    if (!observer || !shown || readingPending) return
     readingPending = true
-    observer.unobserve(observed)
-    observer.observe(observed)
+    observer.unobserve(shown)
+    observer.observe(shown)
   }
 
   function flushPendingEntries() {
@@ -203,9 +204,10 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
     get supported() {
       return supported
     },
-    observe(element: Element) {
+    observe(host: Element, card: Element) {
       if (observed) return
-      observed = element
+      observed = host
+      shown = card
       try {
         observer = new IntersectionObserver(onEntries, {
           trackVisibility: true,
@@ -218,7 +220,7 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
         return
       }
       supported = true
-      observer.observe(element)
+      observer.observe(card)
       mutationObserver = new MutationObserver(onMutations)
       mutationObserver.observe(document.documentElement, {
         subtree: true,
@@ -259,8 +261,9 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
       return hit !== null && (hit === observed || observed.contains(hit))
     },
     confirmFresh() {
-      if (!observer || !observed || !openNow()) return Promise.resolve(false)
+      if (!observer || !observed || !shown || !openNow()) return Promise.resolve(false)
       const target = observed
+      const card = shown
       const reading = observer
       return new Promise<boolean>((resolve) => {
         const timer = setTimeout(() => {
@@ -273,8 +276,8 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
         }
         freshWaiters.push(settle)
         readingPending = true
-        reading.unobserve(target)
-        reading.observe(target)
+        reading.unobserve(card)
+        reading.observe(card)
       })
     },
     invalidate,
@@ -286,6 +289,7 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
       mutationObserver?.disconnect()
       mutationObserver = null
       observed = null
+      shown = null
       supported = false
       confirmed = false
       lastVisible = false

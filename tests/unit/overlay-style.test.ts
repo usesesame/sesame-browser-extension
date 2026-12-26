@@ -18,6 +18,13 @@ describe('the style sheet of the prompt inside pages', () => {
     expect(ruleBodies(OVERLAY_CSS)[0].body).toMatch(/^all:initial;opacity:1 !important;/)
   })
 
+  it('a page cannot colour the words of the prompt by selecting or linking to them', () => {
+    const rules = ruleBodies(OVERLAY_CSS)
+    expect(rules.find(({ selector }) => selector === '.card')?.body).toContain('user-select:none;')
+    expect(rules.find(({ selector }) => selector === '*::target-text')?.body)
+      .toBe('all:initial;color:currentColor;-webkit-text-fill-color:currentColor')
+  })
+
   it('nothing a page defines reaches the prompt by name', () => {
     expect(OVERLAY_CSS).not.toContain('--')
     expect(OVERLAY_CSS).not.toMatch(/undefined|:;|:}/)

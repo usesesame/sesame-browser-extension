@@ -40,13 +40,27 @@ export { REGISTRATION_CHOICES, registrationChoiceStyle }
 
 const CONFIRMATION_MS = 2_800
 
+const PLACED_BY_THE_PROMPT = /^(?:display|visibility|pointer-events|top|left|inset-.+|--.+)$/
+
+function resetsAgainstThePage(): string {
+  const properties = Array.from(getComputedStyle(document.documentElement))
+    .filter((name) => !PLACED_BY_THE_PROMPT.test(name))
+  return `:host{${properties.map((name) => `${name}:initial !important`).join(';')}}`
+}
+
 const HOST_RULES = `
         :host{all:initial;opacity:1 !important;clip:auto !important;clip-path:none !important;contain:none !important;
-          content-visibility:visible !important;outline:0 !important;overflow:visible !important;zoom:1 !important}
-        :host::before,:host::after{content:none !important}`
+          content-visibility:visible !important;outline:0 !important;overflow:visible !important;zoom:1 !important;
+          position:fixed !important;right:auto !important;bottom:auto !important;z-index:2147483647 !important;
+          width:max-content !important;height:auto !important;min-width:0 !important;min-height:0 !important;
+          max-width:none !important;max-height:none !important;padding:0 !important;border:0 !important;
+          text-decoration:none !important;list-style:none !important}
+        :host::before,:host::after{content:none !important}
+        :host::marker{content:none !important}
+        ${['target-text', 'search-text'].map((mark) => `*::${mark}{all:initial;color:currentColor;-webkit-text-fill-color:currentColor}`).join('')}`
 
 const PROMPT_RULES = `
-        .card{all:initial;visibility:inherit;pointer-events:inherit;direction:ltr;
+        .card{all:initial;visibility:inherit;pointer-events:inherit;user-select:none;direction:ltr;
           box-sizing:border-box;display:flex;flex:none;flex-wrap:wrap;width:max-content;max-width:calc(100vw - 16px);align-items:center;gap:6px;
           border:1px solid transparent;padding:5px;font-family:system-ui,sans-serif;font-size:var(--type-3);line-height:1.2;
           background:var(--surface);color:var(--text);border-radius:15px;box-shadow:var(--shadow-pop)}
@@ -299,11 +313,11 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     document.getElementById(hostId)?.remove()
     host = document.createElement('div')
     host.id = hostId
-    host.style.cssText = 'all:initial;position:fixed;width:max-content;z-index:2147483647;display:none;'
+    host.style.display = 'none'
     const shadow = host.attachShadow({ mode: 'closed' })
     // Built from DOM nodes, never parsed from a string.
     const style = document.createElement('style')
-    style.textContent = OVERLAY_CSS
+    style.textContent = `${resetsAgainstThePage()}${OVERLAY_CSS}`
     shadow.append(style)
 
     const card = document.createElement('div')
@@ -391,7 +405,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     generate.addEventListener('change', onChoiceChange)
     close.addEventListener('click', dismiss)
     document.documentElement.append(host)
-    releaseGate.observe(host)
+    releaseGate.observe(host, card)
   }
 
   function preventFieldBlur(event: MouseEvent) {

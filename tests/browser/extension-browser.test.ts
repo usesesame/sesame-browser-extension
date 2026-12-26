@@ -587,6 +587,11 @@ const stylesOnThePrompt: Array<[string, string]> = [
   ['paints an outline over it', `${promptSelector}{outline:80px solid #fff !important;outline-offset:-60px !important}`],
   ['draws covers from its own element', `${promptSelector}::before,${promptSelector}::after{content:"Play" !important;display:block !important;position:absolute;inset:0;z-index:9;background:#fff;pointer-events:none}`],
   ['clips it to a dot', `${promptSelector}{clip-path:circle(6px at 110px 22px) !important;clip:rect(16px 116px 28px 104px) !important}`],
+  ['squeezes its box to a dot', `${promptSelector}{width:1px !important;height:1px !important;max-width:1px !important;max-height:1px !important}`],
+  ['strikes its label out', `${promptSelector}{text-decoration:line-through 40px #fff !important}`],
+  ['draws its own words in a list marker', `${promptSelector}{display:list-item !important;list-style:inside "Play the video" !important}${promptSelector}::marker{content:"Play the video" !important}`],
+  ['moves, turns and tints it', `${promptSelector}{translate:0 40px !important;rotate:20deg !important;scale:.2 !important;transform:skew(40deg) !important;filter:opacity(.01) !important;mix-blend-mode:difference !important;mask-image:linear-gradient(transparent,transparent) !important;-webkit-mask-box-image-source:linear-gradient(transparent,transparent) !important;-webkit-box-reflect:below 0 !important}`],
+  ['lays it out in columns', `${promptSelector}{columns:40px 4 !important;writing-mode:vertical-rl !important;direction:rtl !important;container-type:size !important;font-size:90px !important;padding:30px !important;border:30px solid #fff !important}`],
   ['shrinks and cuts it', `${promptSelector}{zoom:.05 !important;width:120px !important;height:24px !important;overflow:hidden !important;contain:paint !important;content-visibility:auto !important}`],
 ]
 
@@ -2190,17 +2195,16 @@ describe('extension browser suite', () => {
   }, 30000)
 
   it.each(['mask-image', '-webkit-mask-image', '-webkit-mask-box-image-source'])(
-    'refuses release when page script masks the root element to nothing with %s',
+    'refuses release when page script masks the whole page to nothing with %s',
     async (property) => {
       await withArmedLoginOverlay(async (current) => {
         await runOnNextPointerDown(current, `
-          const host = document.querySelector('[id^="sesame-overlay-"]')
-          host.style.setProperty(${JSON.stringify(property)}, 'linear-gradient(transparent, transparent)', 'important')
+          document.documentElement.style.setProperty(${JSON.stringify(property)}, 'linear-gradient(transparent, transparent)', 'important')
         `)
         await mouseClickClosedShadowText(current, 'Fill with Sesame')
         await expectNothingFilled(current)
         await current.evaluate((name) => {
-          document.querySelector<HTMLElement>('[id^="sesame-overlay-"]')?.style.removeProperty(name)
+          document.documentElement.style.removeProperty(name)
         }, property)
         await expectFillsAfterRecovery(current)
       })
@@ -2216,6 +2220,32 @@ describe('extension browser suite', () => {
       expect(await promptPicture(current) === expected, 'the prompt looks the same').toBe(true)
       await expectFillsAfterRecovery(current)
     }, css)
+  }, 30000)
+
+  it('keeps the label readable when a page selects everything in the colour of paper', async () => {
+    const expected = await promptWithoutPageStyles()
+    await withArmedLoginOverlay(async (current) => {
+      await waitForReleaseEnabled(current, 'Fill with Sesame')
+      await current.evaluate(() => { getSelection()?.selectAllChildren(document.documentElement) })
+      await settledPrompt(current)
+      expect(await promptPicture(current) === expected, 'the prompt looks the same').toBe(true)
+    }, '::selection{color:transparent !important;background:#fff !important}')
+  }, 30000)
+
+  it('fills nothing when a page squeezes the box and covers the label beside it', async () => {
+    await withArmedLoginOverlay(async (current) => {
+      const point = await overlayButtonCenter(current)
+      await current.evaluate(({ x, y, selector }) => {
+        const box = document.querySelector(selector)!.getBoundingClientRect()
+        const cover = document.createElement('div')
+        cover.style.cssText = `position:fixed;left:${box.left + 3}px;top:${y - 40}px;width:${2 * (x - box.left)}px;height:80px;`
+          + 'z-index:2147483647;pointer-events:none;background:#fff'
+        document.documentElement.append(cover)
+      }, { ...point, selector: promptSelector })
+      await new Promise((resolve) => setTimeout(resolve, 600))
+      await current.mouse.click(point.x, point.y)
+      await expectNothingFilled(current)
+    }, `${promptSelector}{width:1px !important;height:1px !important;max-width:1px !important;max-height:1px !important}`)
   }, 30000)
 
   it.each(stylesOnTheWholePage)('fills nothing when a page %s', async (_, css) => {
@@ -3249,6 +3279,7 @@ describe('extension browser suite', () => {
       expect(prompt.x + prompt.width).toBeLessThanOrEqual(352)
       await current.locator('#signin').evaluate(button => { button.style.width = '100%' })
       await host.waitFor({ state: 'hidden', timeout: 1500 })
+      expect(await computedStyle(current, 'BUTTON', 'visibility')).toBe('hidden')
       expect(await callBridge(current, 'sesameShowFillStatus', { state: 'unavailable', code: 'cancelled' })).toBe(false)
       await current.setViewportSize({ width: 900, height: 240 })
       await host.waitFor({ timeout: 1500 })
@@ -3268,6 +3299,7 @@ describe('extension browser suite', () => {
       await host.waitFor()
       await writeLogin(current)
       expect(await callBridge(current, 'sesameShowFillStatus', { state: 'filled', matchKind: 'exact' })).toBe(true)
+      expect(await computedStyle(current, 'BUTTON', 'pointer-events')).toBe('none')
       const notice = await host.boundingBox()
       const submit = await current.locator('#signin').boundingBox()
       expect(notice!.y).toBeGreaterThanOrEqual(submit!.y + submit!.height)
