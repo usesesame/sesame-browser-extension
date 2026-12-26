@@ -451,7 +451,7 @@
     if (registrationWorking || activeTabId === null || !desktopFillAvailable) return
     registrationWorking = true
     pendingFeedback = ''
-    fillFeedback = waitingForDesktopMessage()
+    fillFeedback = ''
     try {
       const result = await runGenerated('sesame:create-password')
       if (desktopState !== 'ready') void checkDesktop(true)
@@ -472,7 +472,7 @@
     if (changeWorking || activeTabId === null || !desktopFillAvailable) return
     changeWorking = true
     pendingFeedback = ''
-    fillFeedback = waitingForDesktopMessage()
+    fillFeedback = ''
     try {
       const result = await runGenerated('sesame:change-password')
       if (desktopState !== 'ready') void checkDesktop(true)
@@ -720,9 +720,9 @@
                 </select>
               </label>
               {#if page.kind === 'registration'}
-                <FillButton onClick={createPassword} disabled={!desktopFillAvailable} loading={registrationWorking} loadingLabel="Creating…" label={pageActionLabel(desktopState, 'Create password')} />
+                <FillButton onClick={createPassword} disabled={!desktopFillAvailable} loading={registrationWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Create password')} />
               {:else}
-                <FillButton onClick={changePassword} disabled={!desktopFillAvailable} loading={changeWorking} loadingLabel="Creating…" label={pageActionLabel(desktopState, 'Change password')} />
+                <FillButton onClick={changePassword} disabled={!desktopFillAvailable} loading={changeWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Change password')} />
               {/if}
             </div>
           {/if}
@@ -754,7 +754,7 @@
           {#if fillFeedback !== FILLED || desktopNeedsOpening || !pageFillable}<Feedback text={fillFeedback} />{/if}
 
           {#if !desktopNeedsRecovery && (identityFields.length > 0 || cardFields.length > 0 || codeKind !== null)}
-            <div class="more" class:stacked={desktopState !== 'ready' || identityWorking || cardWorking || codeWorking}>
+            <div class="more" class:stacked={desktopState !== 'ready'} class:asking={identityWorking || cardWorking || codeWorking}>
               {#if identityFields.length > 0}
                 <FillButton onClick={fillIdentity} disabled={!desktopFillAvailable} loading={identityWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Fill identity')} secondary={primaryAction !== 'identity'} done={identityFeedback === IDENTITY_FILLED ? IDENTITY_FILLED : ''} doneShort="Filled" />
               {/if}
@@ -818,8 +818,11 @@
   .actions, .group { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
   .actions:not(:has(> *)) { display: none; }
   .actions { animation: appear var(--t-mid) ease both; }
-  .more { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.25rem, 1fr)); gap: var(--space-2); }
-  .more.stacked { grid-template-columns: minmax(0, 1fr); }
+  .more { display: flex; gap: var(--space-2); }
+  .more > :global(.action) { flex: 1 1 auto; }
+  .more.stacked { flex-direction: column; }
+  .more.asking:not(.stacked) > :global(.action:not(:has(.busy))) { display: none; }
+  .more.asking > :global(.action:has(.busy)) { animation: appear var(--t-mid) ease both; }
   .more :global(.btn) { min-height: 2.375rem; padding-inline: var(--space-2); white-space: nowrap; }
   .waiting { margin-bottom: .25rem; padding-inline: .125rem; color: var(--text-2); }
   .format { display: flex; white-space: nowrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding-left: .125rem; color: var(--text-2); }

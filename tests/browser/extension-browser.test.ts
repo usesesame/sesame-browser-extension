@@ -2796,6 +2796,54 @@ describe('extension browser suite', () => {
     }
   })
 
+  it('gives a waiting fill the whole row without changing the size of the popup', async () => {
+    const popup = await openReadyPopup(new URL(worker.url()).host, 42, 'https://example.test/checkout')
+    try {
+      await popup.evaluate(() => {
+        const runtime = chrome.runtime as unknown as {
+          sendMessage: (message: { type: string }) => Promise<unknown>
+          connect: () => unknown
+        }
+        const connected = runtime.sendMessage
+        runtime.sendMessage = async (message) => message.type === 'sesame:inspect-surfaces'
+          ? {
+              state: 'checked',
+              purpose: 'login',
+              login: { state: 'ready', hasUsernameField: true, hasPasswordField: true },
+              identity: { state: 'ready', fields: ['email', 'phone'] },
+              card: { state: 'ready', fields: ['number', 'csc'] },
+              oneTimeCode: { state: 'ready', kind: 'single' },
+            }
+          : message.type === 'sesame:connect' ? connected(message) : {}
+        runtime.connect = () => ({
+          onMessage: { addListener: (answer: (message: unknown) => void) => Object.assign(globalThis, { approve: () => answer({ ok: true }) }) },
+          onDisconnect: { addListener: () => undefined },
+          postMessage: () => undefined,
+          disconnect: () => undefined,
+        })
+      })
+      await recheckPopup(popup)
+      const card = popup.getByRole('button', { name: 'Fill card', exact: true })
+      const height = () => popup.evaluate(() => document.body.getBoundingClientRect().height)
+      await popup.evaluate(() => Promise.all(document.getAnimations().map((motion) => motion.finished)))
+      const row = await popup.locator('.more').boundingBox()
+      const before = await height()
+      await card.click()
+      const waiting = popup.locator('.more .btn.busy')
+      await expect.poll(() => waiting.count()).toBe(1)
+      expect(await waiting.boundingBox()).toEqual(row)
+      expect(await height()).toBe(before)
+      await popup.evaluate(() => (globalThis as unknown as { approve: () => void }).approve())
+      const note = popup.locator('.more .fill-feedback')
+      await expect.poll(() => note.count()).toBe(1)
+      expect(await note.boundingBox()).toEqual(await card.boundingBox())
+      expect(await popup.locator('.more .btn').count()).toBe(3)
+      expect(await height()).toBe(before)
+    } finally {
+      await popup.close()
+    }
+  })
+
   it('reports a desktop decline when the fill approval is cancelled', async () => {
     const extensionId = new URL(worker.url()).host
     const current = await openFixture('/login')
