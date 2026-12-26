@@ -402,6 +402,19 @@ describe('login inspection and approval failures', () => {
     expect((await createCoordinator(browserForLoginPage()).fillActivePage()).phase).toMatchObject({ code: 'fill-failed' })
   })
 
+  it.each(['prepare', 'fill'])('reports a covered field during %s', async phase => {
+    const browser = browserForLoginPage()
+    const execute = browser.scripting.executeScript
+    browser.scripting.executeScript = vi.fn(async (details: ScriptInjectionDetails<unknown>) => {
+      if (!('files' in details) && details.args?.[4] === phase) {
+        return [{ result: { ok: false, code: 'field-covered' } }]
+      }
+      return execute(details)
+    }) as Browser['scripting']['executeScript']
+    expect((await createCoordinator(browser).fillActivePage()).phase).toMatchObject({ code: 'field-covered' })
+    expect(native.requestFill).toHaveBeenCalledTimes(phase === 'prepare' ? 0 : 1)
+  })
+
   it.each(['prepare', 'fill'])('does not count zero fields at %s as a successful login', async phase => {
     const browser = browserForLoginPage()
     const execute = browser.scripting.executeScript

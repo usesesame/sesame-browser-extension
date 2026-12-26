@@ -57,6 +57,7 @@ export function fillLoginSurface(
   if (form === 'multiple-matches') return failure('multiple-matches')
   if (!form || form.kind === 'none') return failure('no-fields')
   if (form.kind !== 'login' && form.kind !== 'username') return failure('signup-or-password-change')
+  if (form.covered) return failure('field-covered')
   const { username, current } = form
   if (phase === 'prepare') {
     Object.defineProperty(isolated, PENDING_KEY, {

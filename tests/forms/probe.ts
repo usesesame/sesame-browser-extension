@@ -14,7 +14,7 @@ function controls(root: Document | ShadowRoot): Field[] {
   return Array.from(root.querySelectorAll('*')).flatMap(element => {
     if (element.shadowRoot) return controls(element.shadowRoot)
     if (element instanceof HTMLIFrameElement && element.contentDocument) return controls(element.contentDocument)
-    return element.matches('input, textarea, select') ? [element as Field] : []
+    return Element.prototype.matches.call(element, 'input, textarea, select') ? [element as Field] : []
   })
 }
 

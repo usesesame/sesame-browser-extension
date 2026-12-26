@@ -78,7 +78,7 @@ export function normalizeFillOutcome(raw: unknown): FillOutcome | { ok: false; c
   }
   if (raw.ok !== true) {
     const allowedFailures = new Set([
-      'field-write-failed', 'fill-failed', 'multiple-matches', 'no-fields',
+      'field-covered', 'field-write-failed', 'fill-failed', 'multiple-matches', 'no-fields',
       'origin-mismatch', 'signup-or-password-change', 'stale-document',
     ])
     return raw.ok === false

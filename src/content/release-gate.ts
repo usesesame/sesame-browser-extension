@@ -1,3 +1,5 @@
+import { composedParentNode } from '../shared/dom'
+
 declare global {
   interface IntersectionObserverInit {
     trackVisibility?: boolean
@@ -87,8 +89,8 @@ function mutationInsideHost(record: MutationRecord, host: Element): boolean {
 }
 
 function opensAbovePage(element: Element): boolean {
-  if (element.hasAttribute('popover') && selectorState(element, ':popover-open') !== 'no') return true
-  return element.tagName === 'DIALOG' && element.hasAttribute('open') && selectorState(element, ':modal') !== 'no'
+  if (Element.prototype.hasAttribute.call(element, 'popover') && selectorState(element, ':popover-open') !== 'no') return true
+  return element.tagName === 'DIALOG' && Element.prototype.hasAttribute.call(element, 'open') && selectorState(element, ':modal') !== 'no'
 }
 
 function layerOpenInTree(root: Document | ShadowRoot, prompt: Element | null): boolean {
@@ -101,16 +103,11 @@ function layerOpenInTree(root: Document | ShadowRoot, prompt: Element | null): b
   return false
 }
 
-function shownInside(node: Node): Node | null {
-  if (node instanceof ShadowRoot) return node.host
-  return (node instanceof Element && node.assignedSlot) || node.parentNode
-}
-
 export function insidePageLayer(field: Element): boolean {
   let node: Node | null = field
   while (node) {
     if (node instanceof Element && (node === document.fullscreenElement || opensAbovePage(node))) return true
-    node = shownInside(node)
+    node = composedParentNode(node)
   }
   return false
 }

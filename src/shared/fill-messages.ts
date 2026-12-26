@@ -22,6 +22,7 @@ const common = {
   'cancelled': 'Fill cancelled.',
   'content-bridge-unavailable': CHECK_PAGE,
   'desktop-unavailable': 'Open Sesame, then try again.',
+  'field-covered': 'Close what covers the form, then try again.',
   'field-write-failed': 'Check the fields and enter any missing details.',
   'fill-failed': CHECK_FORM,
   'fill-in-progress': 'Finish the open request in Sesame first.',

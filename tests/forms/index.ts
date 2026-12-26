@@ -1,3 +1,4 @@
+import { accountIntent } from './account-intent'
 import { accounts } from './accounts'
 import { adjacent } from './adjacent'
 import { emailFirst, login, passwordStep, signup, unrelated, type FormCase } from './cases'
@@ -64,4 +65,5 @@ export const forms: FormCase[] = [
   ...recovery,
   ...adjacent,
   ...signInVariants,
+  ...accountIntent,
 ]

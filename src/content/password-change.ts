@@ -60,6 +60,7 @@ export function fillPasswordChangeSurface(
     if (forms.some((item) => item.current) && forms.some((item) => item.newPasswords.length)) return failure('multiple-matches')
     return failure('not-password-change-form')
   }
+  if (form.covered) return failure('field-covered')
   const { current, newPasswords: next } = form
 
   if (phase === 'prepare') {
@@ -112,7 +113,7 @@ export function normalizePasswordChangeOutcome(value: unknown): PasswordChangeOu
     return success(1, value.newFilled as number, value.maxLength as number | undefined)
   }
   const safeCodes = new Set([
-    'field-write-failed', 'multiple-matches', 'not-password-change-form', 'origin-mismatch',
+    'field-covered', 'field-write-failed', 'multiple-matches', 'not-password-change-form', 'origin-mismatch',
     'password-change-fill-failed', 'password-limit-too-short', 'stale-document', 'fill-failed', 'no-fields',
   ])
   if (value.ok === false && typeof value.code === 'string' && safeCodes.has(value.code)) {

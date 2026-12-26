@@ -121,23 +121,29 @@ export function tokens(value: string): string[] {
   return (value ?? '').slice(0, 512).toLowerCase().split(/\s+/).filter(Boolean)
 }
 
-export function shortText(element: Element): string {
+export function shortText(element: Element, errorId?: string): string {
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
+  const root = errorId && element.getRootNode()
+  const error = errorId && (root instanceof Document || root instanceof ShadowRoot) ? root.getElementById(errorId) : null
   let result = ''
   for (let i = 0; i < 32 && result.length < 512; i++) {
     const node = walker.nextNode()
     if (!node) break
     if (!(node instanceof Text)) continue
-    const excluded = node.parentElement?.closest('a,script,style,textarea,select,button,[role="link"],[role="button"],[contenteditable]')
-    if (!excluded || excluded === element) result += ' ' + node.substringData(0, 512 - result.length)
+    const parent = node.parentElement
+    if (!parent || Element.prototype.closest.call(parent, 'a,script,style,textarea,select,[role="link"],[contenteditable],[role="alert"],[aria-live]')) continue
+    if (error && Node.prototype.contains.call(error, node)) continue
+    const action = Element.prototype.closest.call(parent, 'button,[role="button"]')
+    if (!action || action === element) result += ' ' + node.substringData(0, 512 - result.length)
   }
   return result
 }
 
 export function labelText(input: FormControl): string {
   const labels = input.labels
+  const errorId = input.getAttribute('aria-errormessage')?.slice(0, 512)
   let text = ''
-  for (let i = 0; i < 4 && labels?.[i] && text.length < 512; i++) text += ' ' + shortText(labels[i])
+  for (let i = 0; i < 4 && labels?.[i] && text.length < 512; i++) text += ' ' + shortText(labels[i], errorId)
   return text
 }
 

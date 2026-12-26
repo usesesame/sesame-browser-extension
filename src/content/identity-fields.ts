@@ -120,7 +120,7 @@ export function clearIdentityFillAnchor(): void {
 function identityTargets(page: ReturnType<typeof readPageForms>, anchor?: Element | null) {
   const targets: IdentityTarget[] = []
   for (const form of page.forms) {
-    if (form.kind !== 'none' && form.kind !== 'registration') {
+    if (form.conflict || form.covered || (form.kind !== 'none' && form.kind !== 'registration')) {
       if (anchor && form.controls.some((control) => control === anchor)) return []
       continue
     }

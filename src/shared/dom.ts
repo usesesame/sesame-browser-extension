@@ -4,33 +4,56 @@ export interface VisibleInputOptions {
   minimumSize?: number
 }
 
+type Visibility = 'visible' | 'hidden' | 'covered'
+
 export function isVisibleInput(input: HTMLInputElement, options: VisibleInputOptions = {}): boolean {
-  if (input.disabled || input.readOnly || input.type === 'hidden' || input.matches(':disabled')) return false
-  if (options.excludePassword && input.type === 'password') return false
-  return isVisibleElement(input, options.minimumSize ?? 1)
+  return inputVisibility(input, options) === 'visible'
+}
+
+export function inputVisibility(input: HTMLInputElement, options: VisibleInputOptions = {}): Visibility {
+  if (input.disabled || input.readOnly || input.type === 'hidden' || input.matches(':disabled')) return 'hidden'
+  if (options.excludePassword && input.type === 'password') return 'hidden'
+  return elementVisibility(input, options.minimumSize ?? 1)
 }
 
 export function isVisibleElement(element: HTMLElement, minimumSize = 0): boolean {
-  if (!element.isConnected || element.ownerDocument !== document) return false
-  if (element.checkVisibility && !element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false
-  const bounds = element.getBoundingClientRect()
-  if (!(bounds.width > minimumSize && bounds.height > minimumSize)) return false
+  return elementVisibility(element, minimumSize) === 'visible'
+}
+
+function elementVisibility(element: HTMLElement, minimumSize: number): Visibility {
+  if (!element.isConnected || element.ownerDocument !== document) return 'hidden'
+  if (element.checkVisibility && !element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return 'hidden'
+  let bounds = element.getBoundingClientRect()
+  if (!(bounds.width > minimumSize && bounds.height > minimumSize)) return 'hidden'
   let fixed = false
+  let target: Element = element
   let current: Element | null = element
   for (let depth = 0; current; depth++) {
-    if (depth > 256 || Element.prototype.matches.call(current, '[hidden], [inert], [aria-hidden="true" i]')) return false
+    if (depth > 256 || Element.prototype.matches.call(current, '[hidden], [inert], [aria-hidden="true" i]')) return 'hidden'
     const style = getComputedStyle(current)
     if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse'
       || style.contentVisibility === 'hidden' || Number.parseFloat(style.opacity) === 0
       || /opacity\(0(?:%|\.0+)?\)/.test(style.filter)
-      || fullyClipped(style)) return false
+      || fullyClipped(style)) return 'hidden'
     if (style.position === 'fixed') fixed = true
-    if (current !== element && clippedByParent(current, style, bounds)) return false
-    current = composedParent(current)
+    if (current !== element) {
+      const reachable = reachableBounds(current, style, bounds)
+      if (!reachable) return 'hidden'
+      if (reachable !== bounds) target = current
+      bounds = reachable
+    }
+    const parent = composedParentNode(current)
+    current = parent instanceof ShadowRoot ? parent.host : parent instanceof Element ? parent : null
   }
-  if (bounds.right + (fixed ? 0 : window.scrollX) <= 0 || bounds.bottom + (fixed ? 0 : window.scrollY) <= 0) return false
-  if (bounds.right <= 0 || bounds.bottom <= 0 || bounds.left >= window.innerWidth || bounds.top >= window.innerHeight) return !fixed
-  if (!document.documentElement.clientWidth || !document.documentElement.clientHeight) return true
+  if (bounds.right + (fixed ? 0 : window.scrollX) <= 0 || bounds.bottom + (fixed ? 0 : window.scrollY) <= 0) return 'hidden'
+  if (bounds.right <= 0 || bounds.bottom <= 0 || bounds.left >= window.innerWidth || bounds.top >= window.innerHeight) {
+    return fixed ? 'hidden' : 'visible'
+  }
+  if (!document.documentElement.clientWidth || !document.documentElement.clientHeight) return 'visible'
+  return hitTarget(target, bounds) ? 'visible' : 'covered'
+}
+
+function hitTarget(element: Element, bounds: DOMRect) {
   const left = Math.max(bounds.left, 0)
   const right = Math.min(bounds.right, window.innerWidth)
   const top = Math.max(bounds.top, 0)
@@ -40,7 +63,9 @@ export function isVisibleElement(element: HTMLElement, minimumSize = 0): boolean
     const y = top + fraction * (bottom - top)
     let hit = document.elementFromPoint(x, y)
     for (let depth = 0; hit && depth <= 8; depth++) {
-      if (hit === element || element.contains(hit)) return true
+      if (hit === element || Node.prototype.contains.call(element, hit)) return true
+      const label = Element.prototype.closest.call(hit, 'label')
+      if (label instanceof HTMLLabelElement && label.control === element) return true
       const root = hit.shadowRoot
       if (!(root instanceof ShadowRoot) || !root.elementFromPoint) return false
       hit = root.elementFromPoint(x, y)
@@ -49,9 +74,12 @@ export function isVisibleElement(element: HTMLElement, minimumSize = 0): boolean
   })
 }
 
-function composedParent(element: Element): Element | null {
-  const parent = element.assignedSlot ?? element.parentNode
-  return parent instanceof ShadowRoot ? parent.host : parent instanceof Element ? parent : null
+export function composedParentNode(node: Node): Node | null {
+  if (node instanceof ShadowRoot) return node.host
+  if (!(node instanceof HTMLFormElement)) return (node instanceof Element && node.assignedSlot) || node.parentNode
+  const slot = Object.getOwnPropertyDescriptor(Element.prototype, 'assignedSlot')?.get
+  const parent = Object.getOwnPropertyDescriptor(Node.prototype, 'parentNode')?.get
+  return slot?.call(node) ?? parent?.call(node) ?? null
 }
 
 function fullyClipped(style: CSSStyleDeclaration): boolean {
@@ -70,11 +98,28 @@ function fullyClipped(style: CSSStyleDeclaration): boolean {
   return top + bottom >= 100 || left + right >= 100
 }
 
-function clippedByParent(parent: Element, style: CSSStyleDeclaration, bounds: DOMRect): boolean {
-  const x = /^(hidden|clip)$/.test(style.overflowX || style.overflow)
-  const y = /^(hidden|clip)$/.test(style.overflowY || style.overflow)
-  if (!x && !y) return false
+function scrollMetric(element: Element, key: 'scrollLeft' | 'scrollTop' | 'scrollHeight' | 'scrollWidth'): number {
+  if (!(element instanceof HTMLFormElement)) return element[key]
+  return Object.getOwnPropertyDescriptor(Element.prototype, key)?.get?.call(element) ?? 0
+}
+
+function reachableBounds(parent: Element, style: CSSStyleDeclaration, bounds: DOMRect): DOMRect | null {
+  const x = style.overflowX || style.overflow
+  const y = style.overflowY || style.overflow
+  const clips = /^(hidden|clip|auto|scroll)$/
+  if (!clips.test(x) && !clips.test(y)) return bounds
   const box = Element.prototype.getBoundingClientRect.call(parent)
-  return (x && (box.width === 0 || bounds.right <= box.left || bounds.left >= box.right))
-    || (y && (box.height === 0 || bounds.bottom <= box.top || bounds.top >= box.bottom))
+  if ((clips.test(x) && box.width === 0) || (clips.test(y) && box.height === 0)) return null
+  const outsideX = clips.test(x) && (bounds.right <= box.left || bounds.left >= box.right)
+  const outsideY = clips.test(y) && (bounds.bottom <= box.top || bounds.top >= box.bottom)
+  if (!outsideX && !outsideY) return bounds
+  if (outsideX) {
+    const left = box.left - scrollMetric(parent, 'scrollLeft')
+    if (x === 'hidden' || x === 'clip' || bounds.right <= left || bounds.left >= left + scrollMetric(parent, 'scrollWidth')) return null
+  }
+  if (outsideY) {
+    const top = box.top - scrollMetric(parent, 'scrollTop')
+    if (y === 'hidden' || y === 'clip' || bounds.bottom <= top || bounds.top >= top + scrollMetric(parent, 'scrollHeight')) return null
+  }
+  return box
 }

@@ -63,6 +63,7 @@ function writeRegistration(
   if (!form || form.kind === 'none' || form.kind === 'username') return failure('no-fields')
   if (form.kind === 'password-change') return failure('password-change-form')
   if (form.kind !== 'registration') return failure('not-registration-form')
+  if (form.covered) return failure('field-covered')
   if (!fitsPasswordLimit(password, form.newPasswords)) return failure('password-limit-too-short')
   const writes: FieldWrite[] = []
   const cleaned = cleanOptionalUsername(username)
@@ -118,6 +119,7 @@ export function fillGeneratedRegistration(
     const form = selectedForm()
     if (form === 'multiple-matches') return failure('multiple-matches')
     if (form?.kind !== 'registration') return failure('not-registration-form')
+    if (form.covered) return failure('field-covered')
     Object.defineProperty(world, PENDING_REGISTRATION_KEY, {
       configurable: true,
       value: { token: documentToken, origin: expectedOrigin, form: prepareForm(form) },
@@ -230,7 +232,7 @@ export function normalizeRegistrationOutcome(value: unknown): RegistrationOutcom
     return outcome
   }
   const safeCodes = new Set([
-    'field-write-failed', 'multiple-matches', 'no-fields', 'not-registration-form',
+    'field-covered', 'field-write-failed', 'multiple-matches', 'no-fields', 'not-registration-form',
     'origin-mismatch', 'password-change-form', 'password-limit-too-short', 'registration-fill-failed', 'stale-document',
   ])
   return failure(typeof value.code === 'string' && safeCodes.has(value.code)
