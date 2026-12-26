@@ -25,8 +25,9 @@
   .action { position: relative; display: grid; min-width: 0; }
   .btn { min-height: var(--control-lg); }
   .btn.primary.busy:is(:disabled, :disabled:hover) { color: var(--gold-ink); background-color: var(--gold); }
-  .done { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: var(--space-2); border-radius: var(--radius-key); color: var(--on-accent); background: var(--accent); font-weight: var(--weight-bold); pointer-events: none; animation: filled-in var(--t-in) var(--glide) both; transition: opacity var(--t-mid) ease; }
-  .action:is(:hover, :focus-within) .done { opacity: 0; transition-delay: 1.6s; }
+  .done { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: var(--space-2); border-radius: var(--radius-key); color: var(--on-accent); background: var(--accent); font-weight: var(--weight-bold); pointer-events: none; animation: filled-in var(--t-in) var(--glide) both, step-aside var(--t-mid) ease 2.4s forwards; }
+  @media (prefers-reduced-motion: reduce) { .done { animation-delay: 0s, 2.4s !important; } }
   .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   @keyframes filled-in { from { clip-path: inset(0 50% round .6875rem); } to { clip-path: inset(0 0 round .6875rem); } }
+  @keyframes step-aside { to { opacity: 0; } }
 </style>
