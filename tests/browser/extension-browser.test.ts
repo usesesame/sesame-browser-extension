@@ -533,7 +533,7 @@ async function closedShadowTextDisabled(target: Page, text: string): Promise<boo
 }
 
 
-async function withArmedLoginOverlay(run: (current: Page) => Promise<void>, pageStyle = ''): Promise<void> {
+async function withArmedLoginOverlay(run: (current: Page) => Promise<void>, pageStyle = '', offered = true): Promise<void> {
   const extensionId = new URL(worker.url()).host
   const current = await openFixture('/login')
   if (pageStyle) await current.addStyleTag({ content: pageStyle })
@@ -551,10 +551,12 @@ async function withArmedLoginOverlay(run: (current: Page) => Promise<void>, page
     ).toMatch(/Connected/)
     await warmup.close()
     await current.evaluate(() => (document.getElementById('username') as HTMLInputElement).focus())
-    await expect.poll(
-      async () => current.evaluate(() => document.querySelector('[id^="sesame-overlay-"]') !== null),
-      { timeout: 10000 },
-    ).toBe(true)
+    if (offered) {
+      await expect.poll(
+        async () => current.evaluate(() => document.querySelector('[id^="sesame-overlay-"]') !== null),
+        { timeout: 10000 },
+      ).toBe(true)
+    }
     if (!pageStyle) await waitForReleaseEnabled(current, 'Fill with Sesame')
     await run(current)
   } finally {
@@ -615,7 +617,6 @@ const stylesOnTheWholePage: Array<[string, string]> = [
 ]
 
 const stylesThatStopThePrompt: Array<[string, string]> = [
-  ['clips the page and its form to a dot', 'html{clip-path:circle(6px at 187px 128px) !important}'],
   ['shrinks the page and enlarges its own content', 'html{zoom:.05 !important}body{zoom:20 !important}'],
   ['shrinks the page and takes the box of the prompt away', `${promptSelector}{display:contents !important}html{zoom:.1 !important}body{zoom:10 !important}`],
 ]
@@ -2171,6 +2172,26 @@ describe('extension browser suite', () => {
     }, '::selection{color:transparent !important;background:#fff !important}')
   }, 30000)
 
+  it('offers nothing while a page clips itself and its form to a dot, and offers it once the form is back', async () => {
+    await withArmedLoginOverlay(async (current) => {
+      const prompts = () => current.locator(promptSelector).count()
+      const until = Date.now() + 1500
+      while (Date.now() < until) {
+        expect(await prompts()).toBe(0)
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      await expectNothingFilled(current)
+      await current.evaluate(() => {
+        document.documentElement.style.setProperty('clip-path', 'none', 'important')
+        const field = document.getElementById('username') as HTMLInputElement
+        field.blur()
+        field.focus()
+      })
+      await expect.poll(prompts, { timeout: 5000 }).toBe(1)
+      await waitForReleaseEnabled(current, 'Fill with Sesame')
+    }, 'html{clip-path:circle(6px at 187px 128px) !important}', false)
+  }, 30000)
+
   it.each(stylesThatStopThePrompt)('fills nothing when a page %s', async (_, css) => {
     await withArmedLoginOverlay(async (current) => {
       await waitForReleaseEnabled(current, 'Fill with Sesame', 1500).catch(() => undefined)
@@ -2231,7 +2252,7 @@ describe('extension browser suite', () => {
     const wrapper = document.createElement('div')
     document.body.append(wrapper)
     wrapper.attachShadow({ mode: 'open' }).innerHTML =
-      '<div style="position:fixed;inset:0;mask-image:linear-gradient(transparent,transparent)"><slot></slot></div>'
+      '<div style="position:fixed;inset:0;mask-image:linear-gradient(transparent,transparent);pointer-events:none"><slot style="pointer-events:auto"></slot></div>'
     const wrap = () => {
       const host = document.querySelector('${promptSelector}')
       if (host.parentNode !== wrapper) wrapper.append(host)
