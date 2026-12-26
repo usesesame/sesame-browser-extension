@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isFillFocus, setValue } from '../../src/content/field-writer'
 import { attachInlineButton, overlayHost, showFillStatus } from '../../src/content/overlay'
-import { captureShadow, giveInputsLayout } from './overlay-fixtures'
+import { captureShadow, giveInputsLayout, promptShown } from './overlay-fixtures'
 import { stubVisibilityObserver, trustedClick, visibilityObserver } from './release-visibility-stub'
 
 function baseOptions() {
@@ -54,7 +54,7 @@ describe('the overlay status entry point', () => {
       trustedClick(button)
       await vi.waitFor(() => expect(statusText(roots)).toBe('Filled!'))
       expect(button.hidden).toBe(true)
-      expect(overlayHost()?.style.pointerEvents).toBe('none')
+      expect(roots[0].querySelector<HTMLElement>('.card')!.style.pointerEvents).toBe('none')
     } finally {
       detach()
     }
@@ -67,11 +67,11 @@ describe('the overlay status entry point', () => {
       expect(setValue(password, 'example', () => {}, 'login')).toBe(true)
       expect(showFillStatus({ state: 'filled', matchKind: 'exact' })).toBe(true)
       await vi.advanceTimersByTimeAsync(2200)
-      expect(overlayHost()?.style.display).toBe('block')
+      expect(promptShown(overlayHost())).toBe(true)
       await vi.advanceTimersByTimeAsync(800)
       document.body.append(document.createElement('span'))
       await vi.advanceTimersByTimeAsync(10)
-      expect(overlayHost()?.style.display).toBe('none')
+      expect(promptShown(overlayHost())).toBe(false)
     } finally {
       detach()
     }
@@ -89,9 +89,9 @@ describe('the overlay status entry point', () => {
       expect(statusText(roots)).toBe('')
       expect(button.hidden).toBe(false)
       expect(button.disabled).toBe(true)
-      expect(overlayHost()?.style.pointerEvents).not.toBe('none')
+      expect(roots[0].querySelector<HTMLElement>('.card')!.style.pointerEvents).not.toBe('none')
       await vi.advanceTimersByTimeAsync(3000)
-      expect(overlayHost()?.style.display).toBe('block')
+      expect(promptShown(overlayHost())).toBe(true)
     } finally {
       detach()
     }
@@ -107,8 +107,8 @@ describe('the overlay status entry point', () => {
       if (next === 'focus') document.querySelector('input')!.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
       else showFillStatus({ state: 'unavailable', code: 'lookalike-domain' })
       await vi.advanceTimersByTimeAsync(5000)
-      expect(overlayHost()?.style.display).toBe('block')
-      expect(overlayHost()?.style.pointerEvents).not.toBe('none')
+      expect(promptShown(overlayHost())).toBe(true)
+      expect(roots[0].querySelector<HTMLElement>('.card')!.style.pointerEvents).not.toBe('none')
       expect(button.hidden).toBe(false)
       if (next === 'warning') expect(statusText(roots)).toContain('Check the address bar')
       else expect(statusText(roots)).toBe('')
@@ -208,7 +208,7 @@ describe('the overlay status entry point', () => {
     document.querySelector('input')!.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
 
-    expect(overlayHost()?.style.display).toBe('none')
+    expect(promptShown(overlayHost())).toBe(false)
     expect(showFillStatus({ state: 'unavailable', code: 'cancelled' })).toBe(false)
     detach()
   })
@@ -220,8 +220,9 @@ describe('the overlay status entry point', () => {
       host.remove()
       const replacement = document.createElement('div')
       replacement.id = host.id
-      replacement.style.display = 'block'
-      document.body.append(replacement)
+      replacement.popover = 'manual'
+      document.documentElement.append(replacement)
+      replacement.showPopover()
       expect(showFillStatus({ state: 'unavailable', code: 'lookalike-domain' })).toBe(false)
     } finally {
       detach()

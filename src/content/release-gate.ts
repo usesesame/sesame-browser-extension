@@ -12,9 +12,13 @@ const OBSERVER_DELAY_MS = 100
 const VISIBLE_HOLD_MS = 100
 const VISIBILITY_ATTRIBUTES = ['class', 'style', 'hidden', 'open', 'popover']
 const FRESH_READING_TIMEOUT_MS = 1000
+const NEXT_READING_MS = 150
 const SMALLEST_READABLE_ZOOM = 0.5
 const SMALLEST_SHOWN_SHARE = 0.95
-const MASK_PROPERTIES = [
+const HIDING_PROPERTIES = [
+  'filter',
+  'transform',
+  'clip-path',
   'mask-image',
   '-webkit-mask-image',
   '-webkit-mask-box-image-source',
@@ -31,40 +35,49 @@ export interface ReleaseGate {
   observe(host: Element, shown: Element): void
   rearm(): void
   isOpen(): boolean
+  press(event: Event): void
   allowsClick(event: MouseEvent): boolean
   confirmFresh(): Promise<boolean>
   invalidate(): void
   destroy(): void
 }
 
-function maskApplied(style: CSSStyleDeclaration): boolean {
-  return MASK_PROPERTIES.some((property) => {
-    const value = style.getPropertyValue(property)
-    return value !== '' && value !== 'none'
-  })
-}
-
 function styleUnsafeForRelease(style: CSSStyleDeclaration): boolean {
-  if (style.display === 'none') return true
   if (style.visibility !== '' && style.visibility !== 'visible') return true
   if (style.opacity !== '') {
     const opacity = Number.parseFloat(style.opacity)
     if (Number.isNaN(opacity) || opacity <= 0) return true
   }
-  if (style.filter !== '' && style.filter !== 'none') return true
-  if (style.transform !== '' && style.transform !== 'none') return true
-  if (maskApplied(style)) return true
-  return style.pointerEvents === 'none'
+  return HIDING_PROPERTIES.some((property) => {
+    const value = style.getPropertyValue(property)
+    return value !== '' && value !== 'none'
+  })
 }
 
-function chainUnsafeForRelease(element: Element): boolean {
-  if (element.currentCSSZoom < SMALLEST_READABLE_ZOOM) return true
-  let node: Element | null = element
-  while (node) {
-    if (styleUnsafeForRelease(getComputedStyle(node))) return true
-    node = node.parentElement
-  }
-  return false
+function ownStylesApply(card: Element): boolean {
+  const root = card.getRootNode()
+  if (!(root instanceof ShadowRoot)) return false
+  return Array.from(root.querySelectorAll('style')).every((style) => style.sheet !== null)
+}
+
+export function promptAttached(host: Element, card: Element): boolean {
+  return host.parentNode === document.documentElement && ownStylesApply(card)
+}
+
+export function promptOnTop(host: Element, card: Element): boolean {
+  return promptAttached(host, card) && selectorState(host, ':popover-open') === 'yes'
+}
+
+function promptUnsafeForRelease(host: Element, card: Element): boolean {
+  if (!promptOnTop(host, card)) return true
+  if (host.currentCSSZoom < SMALLEST_READABLE_ZOOM) return true
+  return styleUnsafeForRelease(getComputedStyle(host))
+}
+
+function paintedReadably(entry: IntersectionObserverEntry): boolean {
+  if (!entry.isIntersecting || entry.intersectionRatio < SMALLEST_SHOWN_SHARE) return false
+  const natural = entry.target instanceof HTMLElement ? entry.target.offsetHeight : 0
+  return entry.boundingClientRect.height >= natural * SMALLEST_READABLE_ZOOM
 }
 
 function mutationInsideHost(record: MutationRecord, host: Element): boolean {
@@ -73,21 +86,28 @@ function mutationInsideHost(record: MutationRecord, host: Element): boolean {
   return root instanceof ShadowRoot && root.host === host
 }
 
-function layerOpenInTree(root: Document | ShadowRoot): boolean {
+function opensAbovePage(element: Element): boolean {
+  if (element.hasAttribute('popover') && selectorState(element, ':popover-open') !== 'no') return true
+  return element.tagName === 'DIALOG' && element.hasAttribute('open') && selectorState(element, ':modal') !== 'no'
+}
+
+function layerOpenInTree(root: Document | ShadowRoot, prompt: Element | null): boolean {
   for (const candidate of root.querySelectorAll('[popover], dialog[open]')) {
-    if (selectorState(candidate, ':popover-open') !== 'no') return true
-    if (candidate.tagName !== 'DIALOG') continue
-    if (selectorState(candidate, ':modal') !== 'no') return true
+    if (candidate !== prompt && opensAbovePage(candidate)) return true
   }
   for (const element of root.querySelectorAll('*')) {
-    if (element.shadowRoot && layerOpenInTree(element.shadowRoot)) return true
+    if (element.shadowRoot && layerOpenInTree(element.shadowRoot, prompt)) return true
   }
   return false
 }
 
-export function topLayerElementOpen(documentRef: Document = document): boolean {
-  if (documentRef.fullscreenElement) return true
-  return layerOpenInTree(documentRef)
+export function insidePageLayer(field: Element): boolean {
+  let node: Node | null = field
+  while (node) {
+    if (node instanceof Element && opensAbovePage(node)) return true
+    node = node instanceof ShadowRoot ? node.host : node.parentNode
+  }
+  return false
 }
 
 export function createReleaseGate(onChange: () => void): ReleaseGate {
@@ -98,8 +118,10 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
   let supported = false
   let lastVisible = false
   let confirmed = false
+  let pressed = false
   let readingPending = false
   let holdTimer: ReturnType<typeof setTimeout> | undefined
+  let nextReading: ReturnType<typeof setTimeout> | undefined
   let freshWaiters: Array<(visible: boolean) => void> = []
 
   function settleFresh(visible: boolean) {
@@ -127,7 +149,7 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
       holdTimer = undefined
       if (!lastVisible) return
       if (document.visibilityState !== 'visible') return
-      if (topLayerElementOpen()) return
+      if (pageLayerOpen()) return
       confirmed = true
       onChange()
     }, VISIBLE_HOLD_MS)
@@ -145,8 +167,11 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
       onChange()
       return
     }
-    lastVisible = entry.isVisible === true && entry.isIntersecting && entry.intersectionRatio >= SMALLEST_SHOWN_SHARE
+    clearTimeout(nextReading)
+    nextReading = entry.isIntersecting ? setTimeout(requestReading, NEXT_READING_MS) : undefined
+    lastVisible = entry.isVisible === true && paintedReadably(entry)
     if (!lastVisible) {
+      pressed = false
       settleFresh(false)
       disarm()
       onChange()
@@ -186,6 +211,10 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
     if (records.some((record) => !mutationInsideHost(record, host))) invalidate()
   }
 
+  function pageLayerOpen(): boolean {
+    return Boolean(document.fullscreenElement) || layerOpenInTree(document, observed)
+  }
+
   function onLayerChange() {
     disarm()
     if (lastVisible) hold()
@@ -196,7 +225,7 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
       supported &&
       confirmed &&
       document.visibilityState === 'visible' &&
-      !topLayerElementOpen()
+      !pageLayerOpen()
     )
   }
 
@@ -212,7 +241,7 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
         observer = new IntersectionObserver(onEntries, {
           trackVisibility: true,
           delay: OBSERVER_DELAY_MS,
-          threshold: 0,
+          threshold: [0, SMALLEST_SHOWN_SHARE],
         })
       } catch {
         observer = null
@@ -235,7 +264,7 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
     },
     rearm() {
       disarm()
-      if (observed && chainUnsafeForRelease(observed)) {
+      if (observed && shown && promptUnsafeForRelease(observed, shown)) {
         lastVisible = false
         return
       }
@@ -244,11 +273,17 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
     isOpen() {
       return openNow()
     },
+    press(event: Event) {
+      flushPendingEntries()
+      pressed = event.isTrusted && openNow()
+    },
     allowsClick(event: MouseEvent) {
       flushPendingEntries()
-      if (!openNow()) return false
+      const begunHere = pressed || event.detail === 0
+      pressed = false
+      if (!begunHere || !openNow()) return false
       if (event.type !== 'click' || event.isTrusted !== true) return false
-      if (!observed || chainUnsafeForRelease(observed)) return false
+      if (!observed || !shown || promptUnsafeForRelease(observed, shown)) return false
       const bounds = event.detail === 0 ? observed.getBoundingClientRect() : null
       const pointX = bounds ? bounds.left + bounds.width / 2 : event.clientX
       const pointY = bounds ? bounds.top + bounds.height / 2 : event.clientY
@@ -272,7 +307,7 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
         }, FRESH_READING_TIMEOUT_MS)
         const settle = (visible: boolean) => {
           clearTimeout(timer)
-          resolve(visible && observed === target && !chainUnsafeForRelease(target))
+          resolve(visible && observed === target && !promptUnsafeForRelease(target, card))
         }
         freshWaiters.push(settle)
         readingPending = true
@@ -284,6 +319,8 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
     destroy() {
       settleFresh(false)
       clearHold()
+      clearTimeout(nextReading)
+      nextReading = undefined
       observer?.disconnect()
       observer = null
       mutationObserver?.disconnect()
@@ -292,6 +329,7 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
       shown = null
       supported = false
       confirmed = false
+      pressed = false
       lastVisible = false
       readingPending = false
       document.removeEventListener('toggle', onLayerChange, true)

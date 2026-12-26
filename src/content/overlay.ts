@@ -33,6 +33,9 @@ import {
   RELEASE_BLOCKED_MESSAGE,
   RELEASE_UNSUPPORTED_MESSAGE,
   createReleaseGate,
+  insidePageLayer,
+  promptAttached,
+  promptOnTop,
 } from './release-gate'
 import { type CardFieldKey, type IdentityFieldKey, type PasswordStyle } from '../protocol/native'
 import { REGISTRATION_CHOICES, registrationChoiceStyle } from '../shared/password-choices'
@@ -40,27 +43,29 @@ export { REGISTRATION_CHOICES, registrationChoiceStyle }
 
 const CONFIRMATION_MS = 2_800
 
-const PLACED_BY_THE_PROMPT = /^(?:display|visibility|pointer-events|top|left|inset-.+|--.+)$/
+const BROWSER_PROPERTY = /^-?[a-z]+(?:-[a-z]+)*$/
 
 function resetsAgainstThePage(): string {
   const properties = Array.from(getComputedStyle(document.documentElement))
-    .filter((name) => !PLACED_BY_THE_PROMPT.test(name))
+    .filter((name) => BROWSER_PROPERTY.test(name))
   return `:host{${properties.map((name) => `${name}:initial !important`).join(';')}}`
 }
 
 const HOST_RULES = `
-        :host{all:initial;opacity:1 !important;clip:auto !important;clip-path:none !important;contain:none !important;
+        :host{all:initial;display:none !important;pointer-events:none !important;opacity:1 !important;clip:auto !important;clip-path:none !important;contain:none !important;
           content-visibility:visible !important;outline:0 !important;overflow:visible !important;zoom:1 !important;
           position:fixed !important;right:auto !important;bottom:auto !important;z-index:2147483647 !important;
           width:max-content !important;height:auto !important;min-width:0 !important;min-height:0 !important;
           max-width:none !important;max-height:none !important;padding:0 !important;border:0 !important;
           text-decoration:none !important;list-style:none !important}
+        :host(:popover-open){display:block !important}
+        :host::backdrop{display:none !important}
         :host::before,:host::after{content:none !important}
         :host::marker{content:none !important}
         ${['target-text', 'search-text'].map((mark) => `*::${mark}{all:initial;color:currentColor;-webkit-text-fill-color:currentColor}`).join('')}`
 
 const PROMPT_RULES = `
-        .card{all:initial;visibility:inherit;pointer-events:inherit;user-select:none;direction:ltr;
+        .card{all:initial;visibility:inherit;pointer-events:auto;user-select:none;direction:ltr;
           box-sizing:border-box;display:flex;flex:none;flex-wrap:wrap;width:max-content;max-width:calc(100vw - 16px);align-items:center;gap:6px;
           border:1px solid transparent;padding:5px;font-family:system-ui,sans-serif;font-size:var(--type-3);line-height:1.2;
           background:var(--surface);color:var(--text);border-radius:15px;box-shadow:var(--shadow-pop)}
@@ -88,6 +93,10 @@ const PROMPT_RULES = `
         .card:has(.choice:not([hidden])) .status:not(:empty){flex:1 0 100%;max-width:none}
         .status{min-width:0;max-width:220px;overflow-wrap:anywhere;padding-inline:4px;color:var(--text-2);font-size:var(--type-2);line-height:1.35}
         .status:empty{position:absolute;padding:0}
+        @media (max-width:480px){
+          .card:has(.status:not(:empty,.complete)) .status{order:1;flex:1 0 100%;max-width:none;padding-bottom:3px}
+          .card:has(.status:not(:empty,.complete)) .close{margin-left:auto}
+        }
         .status.complete{font-size:var(--type-3);font-weight:var(--weight-bold);color:var(--stage-ink)}
         .status.complete::before{content:'';display:inline-block;width:5px;height:10px;margin:0 11px 1px 3px;
           border:solid var(--gold);border-width:0 2px 2px 0;transform:rotate(45deg)}
@@ -268,6 +277,9 @@ function promptPosition(anchor: HTMLInputElement, trigger: Element): PromptPosit
 export function attachInlineButton(options: OverlayOptions): () => void {
   let stopped = false
   let host: HTMLDivElement | null = null
+  let card: HTMLDivElement | null = null
+  let place: HTMLStyleElement | null = null
+  let spot = { top: 0, left: 0 }
   let button: HTMLButtonElement | null = null
   let identityButton: HTMLButtonElement | null = null
   let status: HTMLSpanElement | null = null
@@ -313,15 +325,16 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     document.getElementById(hostId)?.remove()
     host = document.createElement('div')
     host.id = hostId
-    host.style.display = 'none'
     const shadow = host.attachShadow({ mode: 'closed' })
     // Built from DOM nodes, never parsed from a string.
     const style = document.createElement('style')
     style.textContent = `${resetsAgainstThePage()}${OVERLAY_CSS}`
-    shadow.append(style)
+    place = document.createElement('style')
+    shadow.append(style, place)
 
-    const card = document.createElement('div')
-    card.className = 'card'
+    const surface = document.createElement('div')
+    surface.className = 'card'
+    card = surface
 
     const mark = document.createElement('span')
     mark.className = 'mark'
@@ -383,12 +396,12 @@ export function attachInlineButton(options: OverlayOptions): () => void {
 
     arrange = (signUp) => {
       arrangedForSignUp = signUp
-      card.append(...(signUp
+      surface.append(...(signUp
         ? [mark, fill, close, generate, identityFill, cardFill, codeFill, statusNode]
         : [mark, fill, identityFill, cardFill, codeFill, generate, statusNode, close]))
     }
     arrange(registrationMode)
-    shadow.append(card)
+    shadow.append(surface)
 
     button = fill
     identityButton = identityFill
@@ -397,15 +410,37 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     choice = generate
     status = statusNode
     ;(globalThis as OverlayGlobal).sesameOverlayPresentStatus = presentRelayedStatus
-    card.addEventListener('mousedown', preventFieldBlur)
+    surface.addEventListener('pointerdown', releaseGate.press)
+    surface.addEventListener('mousedown', preventFieldBlur)
     fill.addEventListener('click', onFillClick)
     identityFill.addEventListener('click', onFillIdentityClick)
     cardFill.addEventListener('click', onFillCardClick)
     codeFill.addEventListener('click', onFillCodeClick)
     generate.addEventListener('change', onChoiceChange)
     close.addEventListener('click', dismiss)
-    document.documentElement.append(host)
-    releaseGate.observe(host, card)
+    raiseOverlay()
+    releaseGate.observe(host, surface)
+  }
+
+  function raiseOverlay() {
+    if (!host || !card || promptOnTop(host, card)) return
+    const standing = overlayHost()
+    if (standing && standing !== host) return
+    try {
+      if (host.popover !== 'manual') host.popover = 'manual'
+      if (!promptAttached(host, card)) document.documentElement.append(host)
+      host.showPopover()
+    } catch {
+      releaseGate.invalidate()
+    }
+  }
+
+  function lowerOverlay() {
+    try {
+      host?.hidePopover()
+    } catch {
+      host?.remove()
+    }
   }
 
   function preventFieldBlur(event: MouseEvent) {
@@ -424,7 +459,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     clearTimeout(confirmation.timer)
     confirmation = undefined
     status?.classList.remove('complete')
-    if (host) host.style.pointerEvents = ''
+    if (card) card.style.pointerEvents = ''
     releaseGate.rearm()
   }
 
@@ -438,14 +473,14 @@ export function attachInlineButton(options: OverlayOptions): () => void {
   }
 
   function presentStatus(text: string, complete = false, position?: PromptPosition) {
-    if (!host || !status || !anchorField || host !== overlayHost() || host.style.display !== 'block') return false
+    if (!host || !card || !status || !anchorField || host !== overlayHost() || !promptOnTop(host, card)) return false
     resetConfirmation()
     if (complete) {
       confirmation = {
         timer: setTimeout(dismiss, CONFIRMATION_MS),
         position: position ?? promptPosition(anchorField, host),
       }
-      host.style.pointerEvents = 'none'
+      card.style.pointerEvents = 'none'
       status.classList.add('complete')
     }
     status.textContent = text
@@ -478,9 +513,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     if (registrationMode !== arrangedForSignUp) arrange?.(registrationMode)
     identityFieldsAvailable = plan.identityFields
     if (status) status.textContent = ''
-    if (host) {
-      host.style.display = 'block'
-    }
+    raiseOverlay()
     releaseGate.rearm()
     renderState()
     positionOverlay()
@@ -500,7 +533,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     resetConfirmation()
     fieldObserver?.disconnect()
     sizeObserver?.disconnect()
-    if (host) host.style.display = 'none'
+    lowerOverlay()
     if (connectionRefreshTimer !== undefined) {
       clearTimeout(connectionRefreshTimer)
       connectionRefreshTimer = undefined
@@ -526,6 +559,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     layoutFrame = window.requestAnimationFrame(() => {
       layoutFrame = undefined
       if (!anchorField || stopped) return
+      raiseOverlay()
       const bounds = anchorField.getBoundingClientRect()
       if (layoutChanged || bounds.x !== lastBounds?.x || bounds.y !== lastBounds?.y) {
         layoutChanged = false
@@ -537,17 +571,16 @@ export function attachInlineButton(options: OverlayOptions): () => void {
   }
 
   function positionOverlay() {
-    if (!host || !anchorField || stopped) return
+    if (!host || !place || !anchorField || stopped) return
     const point = clipped ? undefined : overlayPlacement(anchorField, host, confirmation?.position)
     const hide = point === undefined
     if (hiddenForSpace !== hide) {
       hiddenForSpace = hide
-      host.style.visibility = hide ? 'hidden' : ''
       releaseGate.invalidate()
     }
-    if (!point) return
-    host.style.top = `${point.top}px`
-    host.style.left = `${point.left}px`
+    spot = point ?? spot
+    const rule = `:host{top:${spot.top}px !important;left:${spot.left}px !important;visibility:${hide ? 'hidden' : 'visible'} !important}`
+    if (place.textContent !== rule) place.textContent = rule
   }
 
   function actionLabel(readyLabel: string, lockedLabel: string, offlineLabel: string): string {
@@ -825,7 +858,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
   }
 
   function onKeyDown(event: KeyboardEvent) {
-    if (event.key === 'Escape' && host?.style.display === 'block') dismiss()
+    if (event.key === 'Escape' && anchorField) dismiss()
   }
 
   const pageObserver = new MutationObserver((records) => {
@@ -907,6 +940,8 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     }
     host?.remove()
     host = null
+    card = null
+    place = null
     button = null
     identityButton = null
     cardButton = null
@@ -937,7 +972,7 @@ function focusedInput(): HTMLInputElement | null {
 
 export function findSafeAnchor(field: HTMLInputElement): SafeAnchor | null {
   if (collectInputs(document).truncated) return null
-  if (!isVisibleInput(field)) return null
+  if (!isVisibleInput(field) || insidePageLayer(field)) return null
   const plan = overlayPlan(field)
   if (!plan) return null
   if (plan.kind !== 'login' && plan.kind !== 'registration') return { field, plan }

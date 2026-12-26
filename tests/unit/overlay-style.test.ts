@@ -15,14 +15,16 @@ function keyframes(css: string): { name: string; body: string }[] {
 describe('the style sheet of the prompt inside pages', () => {
   it('the reset stays the first rule of the prompt', () => {
     expect(ruleBodies(OVERLAY_CSS)[0].selector).toBe(':host')
-    expect(ruleBodies(OVERLAY_CSS)[0].body).toMatch(/^all:initial;opacity:1 !important;/)
+    expect(ruleBodies(OVERLAY_CSS)[0].body).toMatch(/^all:initial;display:none !important;pointer-events:none !important;opacity:1 !important;/)
   })
 
   it('a page cannot colour the words of the prompt by selecting or linking to them', () => {
     const rules = ruleBodies(OVERLAY_CSS)
     expect(rules.find(({ selector }) => selector === '.card')?.body).toContain('user-select:none;')
-    expect(rules.find(({ selector }) => selector === '*::target-text')?.body)
-      .toBe('all:initial;color:currentColor;-webkit-text-fill-color:currentColor')
+    for (const mark of ['*::target-text', '*::search-text']) {
+      expect(rules.find(({ selector }) => selector === mark)?.body, mark)
+        .toBe('all:initial;color:currentColor;-webkit-text-fill-color:currentColor')
+    }
   })
 
   it('nothing a page defines reaches the prompt by name', () => {

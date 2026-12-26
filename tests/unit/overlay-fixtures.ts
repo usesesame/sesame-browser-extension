@@ -1,5 +1,23 @@
 import { vi } from 'vitest'
 
+const openPopovers = new WeakSet<Element>()
+const matches = Element.prototype.matches
+
+Element.prototype.matches = function (this: Element, selector: string) {
+  return selector === ':popover-open' ? this.isConnected && openPopovers.has(this) : matches.call(this, selector)
+} as typeof matches
+HTMLElement.prototype.showPopover = function () {
+  if (!this.isConnected || !this.popover) throw new DOMException('Not a connected popover', 'InvalidStateError')
+  openPopovers.add(this)
+}
+HTMLElement.prototype.hidePopover = function () {
+  openPopovers.delete(this)
+}
+
+export function promptShown(host: HTMLElement | null): boolean {
+  return host?.matches(':popover-open') ?? false
+}
+
 export function giveInputsLayout() {
   for (const input of document.querySelectorAll('input')) {
     input.setAttribute('style', 'opacity:1;display:block;visibility:visible')
