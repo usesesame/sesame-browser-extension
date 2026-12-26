@@ -152,9 +152,9 @@
     return action
   }
 
-  function waitingForDesktopMessage(): string {
-    if (desktopState === 'desktop-offline') return 'Opening Sesame…'
-    if (desktopState === 'desktop-locked') return 'Unlock Sesame…'
+  function waitingForDesktopMessage(state: string): string {
+    if (state === 'desktop-offline') return 'Opening Sesame…'
+    if (state === 'desktop-locked') return 'Unlock Sesame…'
     return 'Waiting for approval…'
   }
 
@@ -357,10 +357,16 @@
         : FILL_MESSAGES[result?.code] ?? 'Sesame could not fill this form.')
   }
 
+  function clearFilledNotes() {
+    if (identityFeedback === IDENTITY_FILLED) identityFeedback = ''
+    if (cardFeedback === CARD_FILLED) cardFeedback = ''
+  }
+
   async function fillIdentity() {
     if (identityWorking || !desktopFillAvailable || identityFields.length === 0) return
     identityWorking = true
     identityFeedback = ''
+    clearFilledNotes()
     const port = chrome.runtime.connect({ name: 'sesame:identity-fill' })
     const result = await new Promise<any>((resolve) => {
       let settled = false
@@ -384,6 +390,7 @@
     if (cardWorking || !desktopFillAvailable || cardFields.length === 0) return
     cardWorking = true
     cardFeedback = ''
+    clearFilledNotes()
     const port = chrome.runtime.connect({ name: 'sesame:card-fill' })
     const result = await new Promise<any>((resolve) => {
       let settled = false
@@ -401,6 +408,7 @@
     if (codeWorking || !desktopFillAvailable || codeKind === null) return
     codeWorking = true
     codeFeedback = ''
+    clearFilledNotes()
     try {
       const port = chrome.runtime.connect({ name: 'sesame:totp-fill' })
       const result = await new Promise<any>((resolve) => {
@@ -720,15 +728,15 @@
                 </select>
               </label>
               {#if page.kind === 'registration'}
-                <FillButton onClick={createPassword} disabled={!desktopFillAvailable} loading={registrationWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Create password')} />
+                <FillButton onClick={createPassword} disabled={!desktopFillAvailable} loading={registrationWorking} loadingLabel={waitingForDesktopMessage(desktopState)} label={pageActionLabel(desktopState, 'Create password')} />
               {:else}
-                <FillButton onClick={changePassword} disabled={!desktopFillAvailable} loading={changeWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Change password')} />
+                <FillButton onClick={changePassword} disabled={!desktopFillAvailable} loading={changeWorking} loadingLabel={waitingForDesktopMessage(desktopState)} label={pageActionLabel(desktopState, 'Change password')} />
               {/if}
             </div>
           {/if}
           <Feedback text={pendingFeedback} />
           {#if saveArmed}
-            <FillButton onClick={saveLogin} loading={saveWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Save this login')} secondary={primaryAction !== 'save'} />
+            <FillButton onClick={saveLogin} loading={saveWorking} loadingLabel={waitingForDesktopMessage(desktopState)} label={pageActionLabel(desktopState, 'Save this login')} secondary={primaryAction !== 'save'} />
           {/if}
           <Feedback text={saveFeedback} />
           {#if desktopNeedsOpening}
@@ -749,20 +757,20 @@
               <FillButton onClick={refreshAll} disabled={refreshing || inlineWorking} loading={refreshing} loadingLabel="Checking…" label={connection.actionLabel} secondary={primaryAction !== 'connection'} />
             {/if}
           {:else if pageFillable}
-            <FillButton onClick={fill} disabled={!desktopFillAvailable} loading={fillWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, page.kind === 'username' ? 'Fill username' : 'Fill login')} secondary={primaryAction !== 'login'} done={fillFeedback === FILLED ? fillFeedback : ''} />
+            <FillButton onClick={fill} disabled={!desktopFillAvailable} loading={fillWorking} loadingLabel={waitingForDesktopMessage(desktopState)} label={pageActionLabel(desktopState, page.kind === 'username' ? 'Fill username' : 'Fill login')} secondary={primaryAction !== 'login'} done={fillFeedback === FILLED ? fillFeedback : ''} />
           {/if}
           {#if fillFeedback !== FILLED || desktopNeedsOpening || !pageFillable}<Feedback text={fillFeedback} />{/if}
 
           {#if !desktopNeedsRecovery && (identityFields.length > 0 || cardFields.length > 0 || codeKind !== null)}
             <div class="more" class:stacked={desktopState !== 'ready'} class:asking={identityWorking || cardWorking || codeWorking}>
               {#if identityFields.length > 0}
-                <FillButton onClick={fillIdentity} disabled={!desktopFillAvailable} loading={identityWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Fill identity')} secondary={primaryAction !== 'identity'} done={identityFeedback === IDENTITY_FILLED ? IDENTITY_FILLED : ''} doneShort="Filled" />
+                <FillButton onClick={fillIdentity} disabled={!desktopFillAvailable} loading={identityWorking} loadingLabel={waitingForDesktopMessage(desktopState)} label={pageActionLabel(desktopState, 'Fill identity')} secondary={primaryAction !== 'identity'} done={identityFeedback === IDENTITY_FILLED ? IDENTITY_FILLED : ''} doneShort="Filled" />
               {/if}
               {#if cardFields.length > 0}
-                <FillButton onClick={fillCard} disabled={!desktopFillAvailable} loading={cardWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Fill card')} secondary={primaryAction !== 'card'} done={cardFeedback === CARD_FILLED ? CARD_FILLED : ''} doneShort="Filled" />
+                <FillButton onClick={fillCard} disabled={!desktopFillAvailable} loading={cardWorking} loadingLabel={waitingForDesktopMessage(desktopState)} label={pageActionLabel(desktopState, 'Fill card')} secondary={primaryAction !== 'card'} done={cardFeedback === CARD_FILLED ? CARD_FILLED : ''} doneShort="Filled" />
               {/if}
               {#if codeKind !== null}
-                <FillButton onClick={fillCode} disabled={!desktopFillAvailable} loading={codeWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Fill code')} secondary={primaryAction !== 'code'} />
+                <FillButton onClick={fillCode} disabled={!desktopFillAvailable} loading={codeWorking} loadingLabel={waitingForDesktopMessage(desktopState)} label={pageActionLabel(desktopState, 'Fill code')} secondary={primaryAction !== 'code'} />
               {/if}
             </div>
           {/if}

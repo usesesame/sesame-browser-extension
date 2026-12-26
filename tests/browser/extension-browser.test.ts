@@ -2104,6 +2104,19 @@ describe('extension browser suite', () => {
     })
   }, 30000)
 
+  it('puts the prompt away in fullscreen and brings it back afterwards', async () => {
+    await withArmedLoginOverlay(async (current) => {
+      const open = () => current.evaluate(() => document.querySelector('[id^="sesame-overlay-"]')?.matches(':popover-open') ?? false)
+      expect(await open()).toBe(true)
+      await current.evaluate(() => document.getElementById('username')!.parentElement!.requestFullscreen())
+      await expect.poll(open).toBe(false)
+      await current.evaluate(() => document.exitFullscreen())
+      await expect.poll(open).toBe(true)
+      expect(await current.evaluate(() => document.activeElement?.id)).toBe('username')
+      await expectFillsAfterRecovery(current)
+    })
+  }, 30000)
+
   it('keeps the control reachable only through its own closed shadow root', async () => {
     await withArmedLoginOverlay(async (current) => {
       const probe = await current.evaluate(() => {
@@ -2916,6 +2929,56 @@ describe('extension browser suite', () => {
       expect(await note.boundingBox()).toEqual(await card.boundingBox())
       expect(await popup.locator('.more .btn').count()).toBe(3)
       expect(await height()).toBe(before)
+      await popup.emulateMedia({ reducedMotion: 'reduce' })
+      await popup.getByRole('button', { name: 'Fill identity', exact: true }).click()
+      await expect.poll(() => waiting.count()).toBe(1)
+      await popup.evaluate(() => (globalThis as unknown as { approve: () => void }).approve())
+      await expect.poll(() => note.allInnerTexts()).toEqual([expect.stringContaining('Identity filled')])
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      const strength = () => note.evaluate((element) => getComputedStyle(element).opacity)
+      expect(await strength()).toBe('1')
+      await expect.poll(strength, { timeout: 5000 }).toBe('0')
+    } finally {
+      await popup.close()
+    }
+  })
+
+  it.each([
+    ['registration', 'Create password', 'Open Sesame and create password'],
+    ['login', 'Fill login', 'Open Sesame and fill login'],
+  ])('says what a second %s request waits for once Sesame is open', async (purpose, ready, offline) => {
+    const popup = await openReadyPopup(new URL(worker.url()).host, 42, 'https://example.test/account')
+    try {
+      await popup.evaluate((kind) => {
+        const runtime = chrome.runtime as unknown as {
+          sendMessage: (message: { type: string }) => Promise<unknown>
+          connect: () => unknown
+        }
+        let state = 'desktop-offline'
+        runtime.sendMessage = async ({ type }) => type === 'sesame:inspect-surfaces'
+          ? { state: 'checked', purpose: kind, login: { state: 'ready', hasUsernameField: true, hasPasswordField: true } }
+          : type === 'sesame:connect' ? { state, diagnostic: { code: 'connected' } } : {}
+        runtime.connect = () => ({
+          onMessage: {
+            addListener: (answer: (message: unknown) => void) => Object.assign(globalThis, {
+              decline: () => {
+                state = 'ready'
+                answer({ state: 'unavailable', code: 'approval-declined' })
+              },
+            }),
+          },
+          onDisconnect: { addListener: () => undefined },
+          postMessage: () => undefined,
+          disconnect: () => undefined,
+        })
+      }, purpose)
+      await recheckPopup(popup)
+      const waiting = popup.locator('.btn.busy')
+      await popup.getByRole('button', { name: offline, exact: true }).click()
+      await expect.poll(() => waiting.allInnerTexts()).toEqual(['Opening Sesame…'])
+      await popup.evaluate(() => (globalThis as unknown as { decline: () => void }).decline())
+      await popup.getByRole('button', { name: ready, exact: true }).click()
+      await expect.poll(() => waiting.allInnerTexts()).toEqual(['Waiting for approval…'])
     } finally {
       await popup.close()
     }
