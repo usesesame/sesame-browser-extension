@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { editableTable } from '../forms/sign-in'
 import { inspectLoginSurface } from '../../src/content/field-detector'
 import { fillLoginSurface } from '../../src/content/field-writer'
 import { inspectIdentitySurface } from '../../src/content/identity-detector'
@@ -162,6 +163,32 @@ describe('reading the fields once', () => {
     expect(prepare().ok).toBe(true)
     expect(fill().ok).toBe(true)
     expect(email.value).toBe(credentials().username)
+  })
+
+  it('leaves unrelated layouts alone for a login prompt and checks visibility again on the next read', () => {
+    const [username, password, ...quantities] = render(editableTable)
+    const layout = vi.fn(() => new DOMRect(10, 10, 180, 32))
+    expect(quantities).toHaveLength(1000)
+    for (const field of quantities) field.getBoundingClientRect = layout
+    expect(findSafeAnchor(username)?.plan.kind).toBe('login')
+    expect(layout).not.toHaveBeenCalled()
+    password.form!.style.opacity = '0'
+    expect(findSafeAnchor(username)).toBeNull()
+    password.form!.style.opacity = '1'
+    password.hidden = true
+    expect(findSafeAnchor(username)?.plan.kind).toBe('username')
+    expect(findSafeAnchor(password)).toBeNull()
+  })
+
+  it('checks code ambiguity across different form owners on each prompt lookup', () => {
+    const code = '<form><input autocomplete="one-time-code"></form>'
+    const [user, , first, second] = render(pair + code + code)
+    const layout = vi.spyOn(second, 'getBoundingClientRect')
+    expect(findSafeAnchor(user)?.plan.kind).toBe('login')
+    expect(layout).not.toHaveBeenCalled()
+    expect(findSafeAnchor(first)).toBeNull()
+    second.hidden = true
+    expect(findSafeAnchor(first)?.plan.kind).toBe('code')
   })
 
   it('stops at the node budget without using a partial result', () => {

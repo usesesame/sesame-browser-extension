@@ -53,6 +53,7 @@ export function inspectOneTimeCodeSurface(): OneTimeCodeInspection {
 }
 
 export function oneTimeCodeKindForField(field: HTMLInputElement, inputs?: HTMLInputElement[]): OneTimeCodeKind | null {
+  if (!isSplitDigitField(field) && !isOneTimeCodeField(field)) return null
   const target = resolveOneTimeCodeTarget(inputs)
   if (!target.ok) return null
   if (target.kind === 'single') return target.field === field ? 'single' : null
@@ -137,12 +138,13 @@ function writeOneTimeCode(
   return success('split', filledFields)
 }
 
-function resolveOneTimeCodeTarget(inputs?: HTMLInputElement[]): OneTimeCodeTarget {
-  if (!inputs) {
+function resolveOneTimeCodeTarget(fields?: HTMLInputElement[]): OneTimeCodeTarget {
+  if (!fields) {
     const scan = collectInputs(document)
     if (scan.truncated) return { ok: false, code: 'no-fields' }
-    inputs = scan.inputs.filter((input) => isVisibleInput(input))
+    fields = scan.inputs
   }
+  const inputs = fields.filter((input) => isVisibleInput(input))
   const groups = splitDigitGroups(inputs)
   const singles = inputs.filter((input) => !isSplitDigitField(input) && isOneTimeCodeField(input))
   if (singles.length === 1 && groups.length === 0) return { ok: true, kind: 'single', field: singles[0] }

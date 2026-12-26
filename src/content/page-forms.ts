@@ -20,21 +20,25 @@ export interface PageForm {
 const words = {
   username: /user|login|sign ?in|e ?mail|account|identifier|handle|phone|mobile|usuario|correo|utilisateur|courriel|benutzer|nutzer|usuário|utente|gebruiker|naudotojo|vartotojo|użytkownik|kullanıcı|почт|логин|пользовател|用户名|邮箱|電郵|ユーザー|メール|아이디|이메일|البريد|المستخدم|ईमेल/,
   email: /e ?mail|correo|courriel|почт|邮箱|電郵|メール|이메일|البريد|ईमेल/,
-  login: /\b(?:log ?in|sign ?in|log ?on|authenticate|authentication|session|welcome back|connexion|se connecter|iniciar sesi[oó]n|acceder|ingresar|entrar|iniciar sess[aã]o|accedi|anmelden|einloggen|inloggen|zaloguj|prisijungti|prisijungimas|giriş yap|masuk|đăng nhập)\b|войти|вход|увійти|登录|登入|ログイン|サインイン|로그인|تسجيل الدخول|लॉग इन|साइन इन/,
+  login: /(?<!\p{L})(?:log ?in|sign ?in|log ?on|sign ?on|logga in|logg inn|log ind|kirjaudu sisään|přihlášení|přihlásit se|prihlásenie|prihlásiť sa|bejelentkezés|belépés|autentificare|conectare|σύνδεση|είσοδος|вхід|pieteikties|pieslēgties|logi sisse|sisene|authenticate|authentication|session|welcome back|connexion|se connecter|iniciar sesi[oó]n|acceder|ingresar|entrar|iniciar sess[aã]o|accedi|anmelden|einloggen|inloggen|zaloguj|prisijungti|prisijungimas|giriş yap|masuk|đăng nhập)(?!\p{L})|войти|вход|увійти|登录|登入|ログイン|サインイン|로그인|تسجيل الدخول|लॉग इन|साइन इन/u,
   next: /\b(?:next|continue|suivant|continuer|siguiente|continuar|avanti|continua|weiter|volgende|dalej|toliau|tęsti|devam|lanjut|tiếp tục)\b|далее|продолжить|下一步|继续|次へ|続行|다음|متابعة|التالي|आगे/,
-  signup: /sign ?up|regist(?:er|ration|rier)|create (?:an? )?account|createaccount|join now|inscri|créer un compte|crear cuenta|crear una cuenta|crear contraseña|cadast|criar conta|crea account|konto erstellen|registru|załóż konto|kayıt ol|daftar|đăng ký|регистра|создать аккаунт|注册|註冊|新規登録|アカウント作成|회원가입|إنشاء حساب|साइन अप/,
+  signup: /sign ?up|(?<!\p{L})(?:register|registration|registrieren|registrierung|registrarse|registro|registrati|registrazione|registruotis|registracija|zarejestruj|rejestracja|inscription|inscrire|inscris|cadastro|cadastrar|cadastre)(?:form)?(?!\p{L})|create (?:an? )?account|createaccount|join now|créer un compte|crear cuenta|crear una cuenta|crear contraseña|criar conta|crea account|konto erstellen|załóż konto|kayıt ol|daftar|đăng ký|регистра|создать аккаунт|(?<!已)注册|(?<!已)註冊|新規登録|アカウント作成|회원가입|إنشاء حساب|साइन अप/u,
   fresh: /(?:new|create|reset|set|choose|repeat|retype|change) ?(?:(?:your|a) ?)?(?:pass|pwd|pw)|(?:pass(?:word)?|pwd) ?(?:new|repeat|again)|nouveau mot de passe|nueva contraseña|nova senha|nuova password|neues passwort|nieuw wachtwoord|nowe hasło|naujas slaptažodis|yeni şifre|новый пароль|新密码|新密碼|新しいパスワード|새 비밀번호|كلمة مرور جديدة|नया पासवर्ड/,
   newField: /\bnew\b|\bnouveau\b|\bnueva\b|\bneues\b|\bneues? kennwort\b/,
   repeat: /confirm|repeat|retype|re ?enter|verify|again|wiederhol|bestätig|répét|repet|repite|pakarto|повтор|подтвер|确认|確認|再入力|확인|تأكيد/,
   current: /(?:current|old|existing) ?(?:pass|pwd|pw)|(?:pass(?:word)?|pwd) ?(?:current|old)|mot de passe actuel|contraseña actual|senha atual|aktuelles passwort|altes passwort|dabartinis slaptažodis|текущий пароль|старый пароль|当前密码|旧密码|現在のパスワード|현재 비밀번호|كلمة المرور الحالية/,
-  unrelated: /newsletter|subscri|mailing list|search|query|filter|coupon|promo|voucher|contact|comment|checkout|check out|payment|invite|invitation|refer(?:ral)?|friend|recipient|gift|backup|recovery|emergency|secondary|parent|guardian|billing|shipping|forgot|reset|recherche|buscar|suche|abonn|подпис|поиск|搜索|検索|購読|بحث/,
+  unrelated: /newsletter|subscri|mailing list|\bsearch\b|query|filter|coupon|promo|voucher|contact|comment|checkout|check out|payment|invite|invitation|refer(?:ral)?|friend|recipient|gift|backup|\brecover(?:y)?\b|emergency|secondary|parent|guardian|billing|shipping|forgot|reset|recherche|buscar|suche|abonn|подпис|поиск|搜索|検索|購読|بحث/,
+  accountLabel: /\b(?:contact|parent)\b/g,
   protectedField: /captcha|verification|security ?code|one ?time|\botp\b|\b(?:cvv|cvc|password|passcode|pwd|passwd)\b|card ?number/,
   cardCode: /\b(?:cvv|cvc|security code)\b/,
+  locale: /\b(?:language|lang|locale|idioma|langue|sprache)\b/,
+  prefix: /\b(?:country|dial|dialing|calling|prefix)\b/,
+  workspace: /\b(?:company|workspace|organization|tenant)\b/,
   otherField: /\b(?:q|code|pin|find|address|city|country|postcode|company|organization|name|display)\b|(?:full|first|last|given|family) ?name/,
 }
 
 function normalized(value: string) {
-  return value.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/[\s_./-]+/g, ' ')
+  return value.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/i\u0307/g, 'i').replace(/[\s_./-]+/g, ' ')
 }
 
 function attribute(element: Element, name: string) {
@@ -47,15 +51,17 @@ function description(element: Element) {
   return details.join(' ')
 }
 
-function fieldHint(field: HTMLInputElement, labels: string) {
+function fieldHint(field: FormControl, labels: string) {
   return normalized(controlText(field, labels))
 }
 
 function identifierScore(field: HTMLInputElement, hint: string, auto = tokens(attribute(field, 'autocomplete'))) {
   if (!['text', 'tel', 'email'].includes(field.type)) return -1
+  const qualified = auto.includes('email')
   if (auto.some((token) => !['off', 'on', 'username', 'email', 'tel', 'webauthn'].includes(token)
-    && !token.startsWith('section-'))) return -1
-  if (words.unrelated.test(hint) || words.protectedField.test(hint) || looksLikeOneTimeCode(hint)) return -1
+    && !(qualified && (token === 'work' || token === 'home')) && !token.startsWith('section-'))) return -1
+  const purpose = auto.includes('username') ? hint.replace(words.accountLabel, '') : hint
+  if (words.unrelated.test(purpose) || words.protectedField.test(hint) || looksLikeOneTimeCode(hint)) return -1
   if (auto.includes('username')) return 4
   if (field.type === 'email' || auto.includes('email')) return 3
   if (words.username.test(hint) || field.type === 'tel') return 2
@@ -68,7 +74,32 @@ export function isUsernameField(input: HTMLInputElement): boolean {
 
 const containers = 'section,article,aside,dialog,main,header,footer,nav,[role="dialog"],[role="form"],[role="search"]'
 
+function enclosingForm(element: Element): Element | null {
+  let node = element
+  for (;;) {
+    const owner = Element.prototype.closest.call(node, 'form,[role="form"]')
+    if (owner) return owner
+    const root = Node.prototype.getRootNode.call(node)
+    if (!(root instanceof ShadowRoot)) return null
+    node = root.host
+  }
+}
+
 function formlessContainers(controls: FormControl[]) {
+  const members = new Map<Element, FormControl[]>()
+  for (const control of controls) {
+    const owner = control.form ?? (control.hasAttribute('form') ? null : enclosingForm(control))
+    if (!owner) continue
+    const fields = members.get(owner) ?? []
+    fields.push(control)
+    members.set(owner, fields)
+  }
+  const pairs = new Map<Element, Element>()
+  for (const [owner, fields] of members) {
+    if (fields.filter((field) => field.type === 'password').length !== 1
+      || fields.filter((field) => ['text', 'email', 'tel'].includes(field.type)).length !== 1) continue
+    for (const field of fields) pairs.set(field, owner)
+  }
   const passwords = new Set<Element>()
   const identifiers = new Set<Element>()
   for (const control of controls) {
@@ -80,6 +111,8 @@ function formlessContainers(controls: FormControl[]) {
     }
   }
   return (element: Element): Owner => {
+    const pair = pairs.get(element)
+    if (pair) return pair
     for (let node = element.parentElement; node; node = node.parentElement) {
       if (node instanceof HTMLFormElement) break
       if (node.matches(containers) || (passwords.has(node) && identifiers.has(node))) return node
@@ -93,14 +126,21 @@ function formlessContainers(controls: FormControl[]) {
 interface Group {
   owner: Owner
   controls: FormControl[]
-  submit?: HTMLButtonElement | HTMLInputElement
+  submit: string
+  explicitSubmit: boolean
+  loginAction: boolean
+  loginSubmit: boolean
+  otherAction: boolean
   heading: string
 }
 
 function groupFor(groups: Map<Owner, Group>, owner: Owner) {
   let group = groups.get(owner)
   if (!group) {
-    group = { owner, controls: [], heading: '' }
+    group = {
+      owner, controls: [], heading: '', submit: '',
+      explicitSubmit: false, loginAction: false, loginSubmit: false, otherAction: false,
+    }
     groups.set(owner, group)
   }
   return group
@@ -124,30 +164,42 @@ function separateLoginFieldsets(form: PageForm, forms: PageForm[]) {
   }
 }
 
-function containsField(owner: Owner, field: FormControl) {
-  let node: Element = field
-  while (!Node.prototype.contains.call(owner, node)) {
-    const root = Node.prototype.getRootNode.call(node)
-    if (!(root instanceof ShadowRoot)) return false
-    node = root.host
+function headingTargets(groups: Map<Owner, Group>) {
+  const targets = new Map<Node, Group | null>()
+  for (const group of groups.values()) {
+    if (group.controls.every((control) => control.type === 'search')) continue
+    let node: Node | null = group.controls[0].parentNode
+    while (node) {
+      if (targets.get(node) === null) break
+      targets.set(node, targets.has(node) ? null : group)
+      node = node instanceof ShadowRoot ? node.host : node.parentNode
+    }
   }
-  return true
+  return targets
 }
 
-function explicitSubmit(button: HTMLButtonElement | HTMLInputElement) {
-  return attribute(button, 'type').toLowerCase() === 'submit'
+function readAction(button: HTMLElement, group: Group) {
+  if (button.closest('a,[role="link"],[contenteditable]') || !isVisibleElement(button)) return
+  const native = button instanceof HTMLButtonElement || button instanceof HTMLInputElement
+  if (native && button.hasAttribute('formaction') && button.form
+    && attribute(button, 'formaction') !== attribute(button.form, 'action')) return
+  const text = button instanceof HTMLInputElement ? attribute(button, 'value') : shortText(button)
+  const action = normalized(text + ' ' + attribute(button, 'aria-label'))
+  const login = words.login.test(action)
+  if (login) group.loginAction = true
+  if (words.signup.test(action) || words.unrelated.test(action) || words.fresh.test(action)) group.otherAction = true
+  if (!native || button.type !== 'submit') return
+  if (login && !words.signup.test(action)) group.loginSubmit = true
+  const explicit = attribute(button, 'type').toLowerCase() === 'submit'
+  if (group.submit && (group.explicitSubmit || !explicit)) return
+  group.submit = action
+  group.explicitSubmit = explicit
 }
 
-function submitText(button: Group['submit']) {
-  if (!button) return ''
-  const text = button instanceof HTMLButtonElement ? shortText(button) : attribute(button, 'value')
-  return normalized(text + ' ' + attribute(button, 'aria-label'))
-}
-
-export function readPageForms() {
+export function readPageForms(anchor?: HTMLInputElement | null) {
   const labels = new Map<Node, Map<string, HTMLLabelElement[]>>()
   const headings: HTMLElement[] = []
-  const buttons: (HTMLInputElement | HTMLButtonElement)[] = []
+  const buttons: HTMLElement[] = []
   const scan = collectFormControls(document, {
     visit(element) {
       const name = element.localName
@@ -159,7 +211,9 @@ export function readPageForms() {
         if (bound.length < 4) bound.push(element)
         entries.set(element.htmlFor, bound)
       } else if ((name === 'button' && element instanceof HTMLButtonElement) || (name === 'input' && element instanceof HTMLInputElement)) {
-        if (element.type === 'submit') buttons.push(element)
+        if (element.type === 'submit' || element.type === 'button') buttons.push(element)
+      } else if (element.role === 'button' && element instanceof HTMLElement && !(element instanceof HTMLFormElement)) {
+        buttons.push(element)
       } else if ((name === 'legend' || name[0] === 'h') && (element instanceof HTMLHeadingElement || element instanceof HTMLLegendElement)) {
         headings.push(element)
       }
@@ -169,8 +223,10 @@ export function readPageForms() {
   const forms: PageForm[] = []
   const inputs: HTMLInputElement[] = []
   if (scan.truncated) return { forms, inputs, scan }
+  const scope = anchor?.form && !headings.some((heading) => !heading.closest('form')) ? anchor.form : null
   const visible: FormControl[] = []
   for (const control of scan.controls) {
+    if (scope && control.form && control.form !== scope) continue
     if (control instanceof HTMLInputElement) {
       if (!isVisibleInput(control)) continue
       inputs.push(control)
@@ -184,17 +240,14 @@ export function readPageForms() {
     groupFor(groups, control.form ?? containerOf(control)).controls.push(control)
   }
   for (const button of buttons) {
-    const group = groups.get(button.form ?? containerOf(button))
-    if (!group || (group.submit && (explicitSubmit(group.submit) || !explicitSubmit(button)))) continue
-    if (button.getAttribute('role') === 'link' || !isVisibleElement(button)) continue
-    if (button.hasAttribute('formaction') && button.form
-      && attribute(button, 'formaction') !== attribute(button.form, 'action')) continue
-    group.submit = button
+    const form = button instanceof HTMLButtonElement || button instanceof HTMLInputElement ? button.form : null
+    const group = groups.get(form ?? enclosingForm(button) ?? containerOf(button))
+    if (group) readAction(button, group)
   }
+  const targets = headings.length ? headingTargets(groups) : undefined
   for (const heading of headings) {
     const owner = heading.closest('form') ?? containerOf(heading)
-    const only = groups.size === 1 ? groups.values().next().value : undefined
-    const group = groups.get(owner) ?? (only && containsField(owner, only.controls[0]) ? only : undefined)
+    const group = groups.get(owner) ?? targets?.get(owner)
     if (group && group.heading.length < 512 && isVisibleElement(heading)) group.heading += ' ' + shortText(heading)
   }
   const knownInputs = new WeakSet(scan.inputs)
@@ -214,7 +267,7 @@ export function readPageForms() {
 
 function passwordRole(input: HTMLInputElement, auto: string[], hint: string) {
   if (auto.some((token) => token.startsWith('cc-') || token === 'one-time-code')
-    || looksLikeOneTimeCode(hint) || words.cardCode.test(hint)) return 'other'
+    || looksLikeOneTimeCode(hint, auto.includes('current-password')) || words.cardCode.test(hint)) return 'other'
   if ((input.getAttribute('autocomplete')?.length ?? 0) > 512) return 'ambiguous'
   const fresh = auto.includes('new-password') || words.fresh.test(hint) || words.newField.test(hint)
     || words.signup.test(hint) || words.repeat.test(hint)
@@ -224,16 +277,32 @@ function passwordRole(input: HTMLInputElement, auto: string[], hint: string) {
   return current ? 'current' : 'unspecified'
 }
 
-function readGroup(group: Group, knownInputs: WeakSet<HTMLInputElement>, hintFor: (input: HTMLInputElement) => string): PageForm {
+type HintFor = (input: FormControl) => string
+
+function declaredIdentifier(input: HTMLInputElement) {
+  return input.type === 'email' || tokens(input.autocomplete).some((token) => ['username', 'email', 'tel'].includes(token))
+}
+
+function loginCompanion(control: FormControl, identifier: HTMLInputElement, hintFor: HintFor) {
+  if (control === identifier) return true
+  const hint = hintFor(control)
+  if (words.unrelated.test(hint) || looksLikeOneTimeCode(hint)) return false
+  if (control instanceof HTMLSelectElement) {
+    return words.locale.test(hint) || (identifier.type === 'tel' && words.prefix.test(hint))
+  }
+  return control instanceof HTMLInputElement && ['text', 'number'].includes(control.type)
+    && tokens(control.autocomplete).every((token) => token === 'on' || token === 'off') && words.workspace.test(hint)
+}
+
+function readGroup(group: Group, knownInputs: WeakSet<HTMLInputElement>, hintFor: HintFor): PageForm {
   const { owner, controls } = group
   const form: PageForm = { owner, controls, knownInputs, kind: 'none', newPasswords: [] }
   const passwords: HTMLInputElement[] = []
   const identifiers: { input: HTMLInputElement; score: number; email: boolean; repeat: boolean }[] = []
   const details = owner instanceof Element ? normalized(description(owner)) : ''
-  const submit = submitText(group.submit)
+  const { submit } = group
   const heading = normalized(group.heading)
   const context = details + ' ' + heading + ' ' + submit
-  const signIn = words.login.test(context)
   let currentCount = 0
   let freshCount = 0
   for (const input of controls) {
@@ -260,9 +329,10 @@ function readGroup(group: Group, knownInputs: WeakSet<HTMLInputElement>, hintFor
       identifiers.push({ input, score, email, repeat: email && words.repeat.test(hint) })
     }
   }
-  const sharedEntry = !passwords.length && words.login.test(heading)
-  const registration = words.signup.test(details) || words.signup.test(submit) || words.fresh.test(context)
-    || (!sharedEntry && words.signup.test(heading))
+  const currentLogin = form.current && tokens(form.current.autocomplete).includes('current-password') && group.loginSubmit
+  const sharedEntry = (!passwords.length || currentLogin) && words.login.test(heading)
+  const registration = words.signup.test(details) || words.fresh.test(context)
+    || (!currentLogin && words.signup.test(submit)) || (!sharedEntry && words.signup.test(heading))
   const login = passwords.length === 1 && !freshCount && !registration
   const section = login ? passwords[0].closest('fieldset') : null
   const local = section && identifiers.filter((item) => section.contains(item.input))
@@ -270,13 +340,21 @@ function readGroup(group: Group, knownInputs: WeakSet<HTMLInputElement>, hintFor
   const primary = candidates.filter((item) => !item.repeat && (item.score || candidates.length === 1))
   const best = primary.reduce<typeof primary[number] | undefined>((top, item) =>
     !top || item.score > top.score ? item : top, undefined)
+  const signIn = words.login.test(context) || Boolean(group.loginAction && best && declaredIdentifier(best.input))
   if (!passwords.length) {
+    if (!submit && group.otherAction && !group.loginAction) return form
     const address = normalized(location.pathname?.slice(0, 512) ?? '')
-    if (!best || (!best.score && !signIn) || registration || words.unrelated.test(context)
-      || controls.some((control) => !(control instanceof HTMLInputElement)
-        || tokens(control.autocomplete).includes('one-time-code'))) return form
-    if (controls.length > 1 && (!signIn || owner instanceof HTMLFormElement)) return form
-    if (!signIn && !words.next.test(submit) && !words.login.test(address)) return form
+    if (!best || (!best.score && !signIn) || registration || words.unrelated.test(context)) return form
+    if (controls.length > 1) {
+      if (!signIn) return form
+      const companions = declaredIdentifier(best.input) && controls.every((control) => loginCompanion(control, best.input, hintFor))
+      const looseInputs = !(owner instanceof HTMLFormElement) && controls.every((control) =>
+        control instanceof HTMLInputElement && !tokens(control.autocomplete).includes('one-time-code'))
+      if (!companions && !looseInputs) return form
+    }
+    if (!signIn && !words.login.test(address)) {
+      if (!words.next.test(submit) || tokens(best.input.autocomplete).some((token) => token === 'home' || token === 'work')) return form
+    }
     form.kind = 'username'
     form.username = best.input
     return form

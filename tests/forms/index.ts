@@ -5,6 +5,7 @@ import { other } from './other'
 import { publicForms } from './public'
 import { recovery } from './recovery'
 import { services } from './services'
+import { signInVariants } from './sign-in'
 import { visibility } from './visibility'
 
 const signIn = '<form><input autocomplete="username"><input type="password" autocomplete="current-password"><button>Sign in</button></form>'
@@ -62,4 +63,5 @@ export const forms: FormCase[] = [
   ...services,
   ...recovery,
   ...adjacent,
+  ...signInVariants,
 ]

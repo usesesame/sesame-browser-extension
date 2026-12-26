@@ -127,9 +127,9 @@ export function shortText(element: Element): string {
   for (let i = 0; i < 32 && result.length < 512; i++) {
     const node = walker.nextNode()
     if (!node) break
-    if (node instanceof Text && !node.parentElement?.closest('a,script,style,textarea,select,button[type="button"],[role="link"]')) {
-      result += ' ' + node.substringData(0, 512 - result.length)
-    }
+    if (!(node instanceof Text)) continue
+    const excluded = node.parentElement?.closest('a,script,style,textarea,select,button,[role="link"],[role="button"],[contenteditable]')
+    if (!excluded || excluded === element) result += ' ' + node.substringData(0, 512 - result.length)
   }
   return result
 }

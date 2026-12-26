@@ -166,7 +166,7 @@ function overlayPlan(field: HTMLInputElement, page: ReturnType<typeof readPageFo
   }
   const cardFields = cardAnchorFields(field, Boolean(credential))
   if (cardFields.length) return { kind: 'card', cardFields, identityFields: [] }
-  if (oneTimeCodeKindForField(field, inputs)) return { kind: 'code', cardFields, identityFields: [] }
+  if (oneTimeCodeKindForField(field, page.scan.inputs)) return { kind: 'code', cardFields, identityFields: [] }
   if (form?.kind !== 'none' || !identityFieldForInput(field)) return null
   const identityFields = identityFieldKeysForTargets(identityTargetsInSurface(field, page).targets)
   if (identityFields.length > 1 || (identityFields.length === 1 && declaresIdentityField(field))) {
@@ -752,7 +752,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     if (stopped) return
     const active = focusedInput()
     if (!active && !anchorField) return
-    const page = readPageForms()
+    const page = readPageForms(anchorField && active && anchorField !== active ? null : anchorField ?? active)
     observePageRoots(page.scan.shadowRoots)
     if (anchorField) {
       const safeAnchor = findSafeAnchor(anchorField, page)
@@ -789,7 +789,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
   }
 
   function showForField(target: HTMLInputElement) {
-    const page = readPageForms()
+    const page = readPageForms(target)
     observePageRoots(page.scan.shadowRoots)
     const safeAnchor = findSafeAnchor(target, page)
     if (safeAnchor) showOverlay(safeAnchor)
@@ -918,7 +918,7 @@ function focusedInput(): HTMLInputElement | null {
   return active instanceof HTMLInputElement ? active : null
 }
 
-export function findSafeAnchor(field: HTMLInputElement, page = readPageForms()): SafeAnchor | null {
+export function findSafeAnchor(field: HTMLInputElement, page = readPageForms(field)): SafeAnchor | null {
   const plan = overlayPlan(field, page)
   return plan && !insidePageLayer(field) ? { field, plan } : null
 }
