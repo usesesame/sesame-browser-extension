@@ -8,5 +8,5 @@
 
 <style>
   .mark { --size: 2rem; display: grid; width: var(--size); height: var(--size); flex: none; place-items: center; border-radius: 27%; color: var(--gold-ink); background: var(--gold); }
-  svg { width: 100%; height: 100%; animation: key-turn .5s var(--ease-out) both; }
+  svg { width: 100%; height: 100%; }
 </style>

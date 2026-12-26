@@ -2986,6 +2986,17 @@ describe('extension browser suite', () => {
     }
   })
 
+  it.each(['popup', 'options', 'onboarding'])('keeps the logo still when the %s page opens', async (page) => {
+    const opened = await context.newPage()
+    try {
+      await opened.goto(`chrome-extension://${new URL(worker.url()).host}/${page}.html`)
+      await opened.locator('.mark').first().waitFor()
+      expect(await opened.locator('.mark').first().evaluate((mark) => mark.getAnimations({ subtree: true }).length)).toBe(0)
+    } finally {
+      await opened.close()
+    }
+  })
+
   it('turns only the refresh icon during a check', async () => {
     const popup = await openReadyPopup(new URL(worker.url()).host, 42, 'https://example.test/account')
     try {

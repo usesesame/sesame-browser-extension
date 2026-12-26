@@ -78,7 +78,6 @@ a { color: var(--accent-link); }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes draw { from { stroke-dashoffset: 1; } }
 @keyframes appear { from { opacity: 0; } }
-@keyframes key-turn { from { transform: rotate(-90deg); } }
 @keyframes sheet-in { from { transform: translateY(1.5rem); } }
 @keyframes glide-in { from { opacity: .3; transform: translateY(var(--from, 1rem)); } 20% { opacity: 1; } }
 @keyframes breathe { 50% { opacity: .45; } }

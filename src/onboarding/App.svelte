@@ -156,7 +156,7 @@
     {#each [4, 3, 2, 1] as step (step)}<span class="step step-{step}" aria-hidden="true"></span>{/each}
     <span class="face" aria-hidden="true"></span>
 
-    <div class="key">{#key view.ready}<Mark size={66} />{/key}</div>
+    <div class="key"><Mark size={66} /></div>
 
     <section class="intro" aria-live="polite">
       <h1 class="title">{view.headline}</h1>
@@ -238,7 +238,6 @@
 
   .key { display: grid; place-items: center; }
   .key :global(.mark) { border-radius: var(--radius-pill); }
-  .key :global(svg) { animation-duration: .7s; }
   .intro { margin-top: 1.25rem; text-align: center; }
   h1 { font-size: 2.125rem; line-height: 1.14; }
   .intro p { max-width: 24rem; margin: .625rem auto 0; color: var(--text-2); text-wrap: balance; }
