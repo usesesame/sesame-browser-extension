@@ -20,7 +20,7 @@ button, summary, select { font: inherit; }
 a { color: var(--accent-link); }
 
 :is(button, summary, a, select):focus-visible { outline: .125rem solid var(--focus-ring); outline-offset: .125rem; }
-.on-frame :is(button, summary, a):focus-visible { outline-color: var(--gold); }
+.on-frame { --focus-ring: var(--gold); }
 
 .title {
   font-family: var(--font-display);
