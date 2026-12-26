@@ -533,9 +533,10 @@ async function closedShadowTextDisabled(target: Page, text: string): Promise<boo
 }
 
 
-async function withArmedLoginOverlay(run: (current: Page) => Promise<void>): Promise<void> {
+async function withArmedLoginOverlay(run: (current: Page) => Promise<void>, pageStyle = ''): Promise<void> {
   const extensionId = new URL(worker.url()).host
   const current = await openFixture('/login')
+  if (pageStyle) await current.addStyleTag({ content: pageStyle })
   const fixtureUrl = current.url()
   const tabId = await findTabId(fixtureUrl)
   expect(tabId).toBeGreaterThan(0)
@@ -554,10 +555,123 @@ async function withArmedLoginOverlay(run: (current: Page) => Promise<void>): Pro
       async () => current.evaluate(() => document.querySelector('[id^="sesame-overlay-"]') !== null),
       { timeout: 10000 },
     ).toBe(true)
-    await waitForReleaseEnabled(current, 'Fill with Sesame')
+    if (!pageStyle) await waitForReleaseEnabled(current, 'Fill with Sesame')
     await run(current)
   } finally {
     await restoreWorkerMocks()
+  }
+}
+
+const promptSelector = '[id^="sesame-overlay-"]'
+const colourTokens = [
+  'surface', 'text', 'text-2', 'text-muted', 'control-active', 'accent-link', 'soft', 'off', 'off-ink',
+  'gold', 'gold-hover', 'gold-press', 'gold-ink', 'stage', 'stage-ink', 'shadow-pop',
+]
+
+function emptyFont(...families: string[]): string {
+  const sources = ['DejaVu Sans', 'Noto Sans', 'Liberation Sans', 'Arial'].map((name) => `local("${name}")`).join(',')
+  return families.map((family) => `@font-face{font-family:${family};src:${sources};size-adjust:1%}`).join('')
+}
+
+const stylesOnThePrompt: Array<[string, string]> = [
+  ['clears every colour token', `${promptSelector}{${colourTokens.map((name) => `--${name}:transparent !important`).join(';')}}`],
+  ['registers the colour tokens as lengths', colourTokens
+    .map((name) => `@property --${name}{syntax:"<length>";inherits:true;initial-value:0px}`).join('')
+    + `${promptSelector}{color:transparent !important}`],
+  ['adds an animation through an easing token', `${promptSelector}{--ease-out:linear,confirmation 100000s paused both !important}`],
+  ['stretches the entrance through its tokens', `${promptSelector}{--t-mid:100000s !important;--ease-out:linear(50,50) !important}`],
+  ['hides inherited text', `${promptSelector}{-webkit-text-fill-color:transparent !important;-webkit-text-security:disc !important;text-indent:-999px !important;letter-spacing:-9px !important}`],
+  ['defines empty fonts', emptyFont(
+    '"Schibsted Grotesk Variable"', '"Segoe UI"', '"Segoe UI Variable Text"', 'system-ui', '"system-ui"', '"sans-serif"',
+  )],
+  ['paints an outline over it', `${promptSelector}{outline:80px solid #fff !important;outline-offset:-60px !important}`],
+  ['draws covers from its own element', `${promptSelector}::before,${promptSelector}::after{content:"Play" !important;display:block !important;position:absolute;inset:0;z-index:9;background:#fff;pointer-events:none}`],
+  ['clips it to a dot', `${promptSelector}{clip-path:circle(6px at 110px 22px) !important;clip:rect(16px 116px 28px 104px) !important}`],
+  ['shrinks and cuts it', `${promptSelector}{zoom:.05 !important;width:120px !important;height:24px !important;overflow:hidden !important;contain:paint !important;content-visibility:auto !important}`],
+]
+
+const stylesOnTheWholePage: Array<[string, string]> = [
+  ['clips the page to a dot', 'html{clip-path:circle(6px at 187px 128px) !important}'],
+  ['shrinks the page and enlarges its own content', 'html{zoom:.05 !important}body{zoom:20 !important}'],
+  ['cuts the page in the middle of the prompt', 'html{contain:paint !important;height:131px !important}'],
+]
+
+let untouchedPrompt: Promise<string> | undefined
+
+function promptWithoutPageStyles(): Promise<string> {
+  untouchedPrompt ??= new Promise<string>((done, fail) => {
+    withArmedLoginOverlay(async (current) => {
+      await settledPrompt(current)
+      done(await promptPicture(current))
+    }).catch(fail)
+  })
+  return untouchedPrompt
+}
+
+async function settledPrompt(target: Page): Promise<void> {
+  let before = ''
+  await expect.poll(async () => {
+    const now = await promptPicture(target)
+    const still = now === before
+    before = now
+    return still
+  }, { timeout: 5000, interval: 250 }).toBe(true)
+}
+
+function computedStyle(target: Page, name: string, property: string): Promise<string> {
+  return withClosedShadowNode(target, name, async (cdp, nodeId) => {
+    await cdp.send('CSS.enable')
+    const { computedStyle: styles } = await cdp.send('CSS.getComputedStyleForNode', { nodeId }) as { computedStyle: Array<{ name: string; value: string }> }
+    return styles.find((entry) => entry.name === property)?.value ?? ''
+  })
+}
+
+const promptButtonColour = (target: Page) => computedStyle(target, 'BUTTON', 'background-color')
+
+async function writeClosedShadowText(target: Page, text: string, replacement: string): Promise<void> {
+  const cdp = await target.context().newCDPSession(target)
+  try {
+    const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true }) as { root: CdpNode }
+    const node = findTextNode(root, text)
+    if (!node) throw new Error(`closed shadow text not found: ${text}`)
+    await cdp.send('DOM.setNodeValue', { nodeId: node.nodeId, value: replacement })
+  } finally {
+    await cdp.detach()
+  }
+}
+
+async function promptControlBoxes(target: Page) {
+  const cdp = await target.context().newCDPSession(target)
+  try {
+    const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true }) as { root: CdpNode }
+    const boxes: Array<{ name: string; left: number; top: number; right: number; bottom: number }> = []
+    const visit = async (node: CdpNode, inside: boolean): Promise<void> => {
+      if (inside && ['BUTTON', 'SELECT'].includes(node.nodeName)) {
+        const box = await cdp.send('DOM.getBoxModel', { nodeId: node.nodeId }).catch(() => null) as { model: { border: number[] } } | null
+        if (box) {
+          const [left, top, , , right, bottom] = box.model.border
+          boxes.push({ name: node.nodeName, left, top, right, bottom })
+        }
+      }
+      for (const child of node.shadowRoots ?? []) await visit(child, true)
+      for (const child of node.children ?? []) await visit(child, inside)
+    }
+    await visit(root, false)
+    return boxes
+  } finally {
+    await cdp.detach()
+  }
+}
+
+async function promptPicture(target: Page): Promise<string> {
+  const cdp = await target.context().newCDPSession(target)
+  try {
+    const { data } = await cdp.send('Page.captureScreenshot', {
+      format: 'png', captureBeyondViewport: false, clip: { x: 70, y: 103, width: 240, height: 60, scale: 1 },
+    }) as { data: string }
+    return data
+  } finally {
+    await cdp.detach()
   }
 }
 
@@ -604,8 +718,8 @@ async function expectFillsAfterRecovery(target: Page): Promise<void> {
   expect(await countNativeFills()).toBe(1)
 }
 
-async function waitForReleaseEnabled(target: Page, text: string): Promise<void> {
-  await expect.poll(() => closedShadowTextDisabled(target, text), { timeout: 10000 }).toBe(false)
+async function waitForReleaseEnabled(target: Page, text: string, timeout = 10000): Promise<void> {
+  await expect.poll(() => closedShadowTextDisabled(target, text), { timeout }).toBe(false)
 }
 
 async function mockNativeHostInWorker(fillMatchKind: 'exact' | 'wwwAlias' | 'site' = 'exact', declineRetry = false): Promise<void> {
@@ -2094,6 +2208,37 @@ describe('extension browser suite', () => {
     30000,
   )
 
+  it.each(stylesOnThePrompt)('looks the same and still fills when a page %s', async (_, css) => {
+    const expected = await promptWithoutPageStyles()
+    await withArmedLoginOverlay(async (current) => {
+      await waitForReleaseEnabled(current, 'Fill with Sesame')
+      await settledPrompt(current)
+      expect(await promptPicture(current) === expected, 'the prompt looks the same').toBe(true)
+      await expectFillsAfterRecovery(current)
+    }, css)
+  }, 30000)
+
+  it.each(stylesOnTheWholePage)('fills nothing when a page %s', async (_, css) => {
+    await withArmedLoginOverlay(async (current) => {
+      await waitForReleaseEnabled(current, 'Fill with Sesame', 1500).catch(() => undefined)
+      await mouseClickClosedShadowText(current, 'Fill with Sesame')
+      await expectNothingFilled(current)
+    }, css)
+  }, 30000)
+
+  it('shows a waiting button in a different colour from a ready one', async () => {
+    await withArmedLoginOverlay(async (current) => {
+      await expect.poll(() => promptButtonColour(current), { timeout: 5000 }).toBe('rgb(245, 196, 73)')
+      await current.evaluate(() => {
+        const cover = document.createElement('div')
+        cover.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none;opacity:.01;background:#fff'
+        document.documentElement.append(cover)
+      })
+      await expect.poll(() => closedShadowTextDisabled(current, 'Fill with Sesame'), { timeout: 5000 }).toBe(true)
+      await expect.poll(() => promptButtonColour(current), { timeout: 5000 }).toBe('rgb(239, 243, 236)')
+    })
+  }, 30000)
+
   it('refuses release when a page stylesheet fades the html element that holds the control', async () => {
     await withArmedLoginOverlay(async (current) => {
       await adoptSheetOnNextPointerDown(current, 'html{opacity:.01 !important}')
@@ -2279,6 +2424,29 @@ describe('extension browser suite', () => {
       await options.close()
     }
   })
+
+  it('scrolls the popup to its last control when the help sections are open', async () => {
+    const popup = await context.newPage()
+    try {
+      await popup.setViewportSize({ width: 340, height: 600 })
+      await popup.goto(`chrome-extension://${new URL(worker.url()).host}/popup.html`)
+      await expect.poll(() => popup.locator('details').count(), { timeout: 10000 }).toBe(2)
+      await popup.evaluate(() => document.querySelectorAll('details').forEach((section) => { section.open = true }))
+      const lastControl = popup.getByRole('button', { name: 'Copy safe diagnostic' })
+      const bottom = async () => {
+        const box = await lastControl.boundingBox()
+        return box ? box.y + box.height : 0
+      }
+      await expect.poll(bottom, { timeout: 5000 }).toBeGreaterThan(600)
+      await popup.mouse.move(170, 300)
+      await expect.poll(async () => {
+        await popup.mouse.wheel(0, 2000)
+        return bottom()
+      }, { timeout: 5000 }).toBeLessThanOrEqual(600)
+    } finally {
+      await popup.close()
+    }
+  }, 30000)
 
   it('keeps the footer support link when the desktop is connected', async () => {
     const extensionId = new URL(worker.url()).host
@@ -3345,6 +3513,21 @@ describe('extension browser suite', () => {
       if (!popup.isClosed()) await popup.close()
       await restoreWorkerMocks()
     }
+  }, 30000)
+
+  it('keeps every sign-up control in reading order inside the prompt', async () => {
+    const current = await openFreshFixture('/registration')
+    await current.evaluate(() => (document.getElementById('password') as HTMLInputElement).focus())
+    await waitForReleaseEnabled(current, 'Create password with Sesame')
+    await writeClosedShadowText(current, 'Create password with Sesame', 'Open Sesame and create password')
+    const boxes = await promptControlBoxes(current)
+    expect(boxes.map(({ name }) => name)).toEqual(['BUTTON', 'BUTTON', 'SELECT', 'BUTTON'])
+    const [create, close, format, identity] = boxes
+    expect(close.left).toBeGreaterThan(create.right)
+    expect(Math.abs((close.top + close.bottom) - (create.top + create.bottom))).toBeLessThan(4)
+    expect(format.top).toBeGreaterThan(create.bottom)
+    expect(Math.abs(identity.top - format.top)).toBeLessThan(1)
+    expect(identity.left).toBeGreaterThan(format.right)
   }, 30000)
 
   it('creates a password at the format chosen from the inline control', async () => {

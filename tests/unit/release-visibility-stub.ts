@@ -3,6 +3,11 @@ import { vi } from 'vitest'
 export interface StubVisibilityEntry {
   isVisible?: boolean
   isIntersecting: boolean
+  intersectionRatio?: number
+}
+
+function completeEntry(entry: StubVisibilityEntry): IntersectionObserverEntry {
+  return { intersectionRatio: entry.isIntersecting ? 1 : 0, ...entry } as unknown as IntersectionObserverEntry
 }
 
 export class StubVisibilityObserver {
@@ -44,11 +49,11 @@ export class StubVisibilityObserver {
   }
 
   queue(entry: StubVisibilityEntry) {
-    this.queued.push(entry as unknown as IntersectionObserverEntry)
+    this.queued.push(completeEntry(entry))
   }
 
   report(entry: StubVisibilityEntry) {
-    this.callback([entry as unknown as IntersectionObserverEntry], this as unknown as IntersectionObserver)
+    this.callback([completeEntry(entry)], this as unknown as IntersectionObserver)
   }
 }
 

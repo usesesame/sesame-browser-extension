@@ -14,7 +14,17 @@ function keyframes(css: string): { name: string; body: string }[] {
 
 describe('the style sheet of the prompt inside pages', () => {
   it('the reset stays the first rule of the prompt', () => {
-    expect(ruleBodies(OVERLAY_CSS)[0]).toEqual({ selector: ':host', body: 'all:initial;opacity:1 !important' })
+    expect(ruleBodies(OVERLAY_CSS)[0].selector).toBe(':host')
+    expect(ruleBodies(OVERLAY_CSS)[0].body).toMatch(/^all:initial;opacity:1 !important;/)
+  })
+
+  it('nothing a page defines reaches the prompt by name', () => {
+    expect(OVERLAY_CSS).not.toContain('--')
+    expect(OVERLAY_CSS).not.toMatch(/undefined|:;|:}/)
+    const families = [...OVERLAY_CSS.matchAll(/font-family:([^;}]+)/g)].map(([, value]) => value)
+    expect(new Set(families)).toEqual(new Set(['system-ui,sans-serif']))
+    const cards = ruleBodies(OVERLAY_CSS).filter(({ selector }) => selector === '.card' )
+    expect(cards.filter(({ body }) => body.startsWith('all:initial;'))).toHaveLength(2)
   })
 
   it('the prompt never fades, clips or hides while it can be clicked', () => {
@@ -23,10 +33,13 @@ describe('the style sheet of the prompt inside pages', () => {
     for (const motion of motions.filter(({ name }) => !CONFIRMATION_ONLY.includes(name))) {
       expect(motion.body, motion.name).not.toMatch(HIDING)
       expect(motion.body, motion.name).not.toMatch(/scale|rotate|skew|perspective/)
+      for (const [, distance] of motion.body.matchAll(/translate[XY]?\((-?[\d.]+)px/g)) {
+        expect(Math.abs(Number(distance)), motion.name).toBeLessThanOrEqual(8)
+      }
     }
     let rules = OVERLAY_CSS
     for (const motion of motions) rules = rules.replace(motion.body, '')
-    for (const { selector, body } of ruleBodies(rules).slice(1)) expect(body, selector).not.toMatch(HIDING)
+    for (const { selector, body } of ruleBodies(rules).slice(1)) expect(body.replace('visibility:inherit;', ''), selector).not.toMatch(HIDING)
     const played = ruleBodies(rules).flatMap(({ selector, body }) => {
       const value = /\banimation:([^;]*)/.exec(body)?.[1] ?? ''
       return motions.filter(({ name }) => value.includes(name)).map(({ name }) => ({ selector, name }))
@@ -41,9 +54,17 @@ describe('the style sheet of the prompt inside pages', () => {
     expect(OVERLAY_CSS).not.toMatch(/url\(|image-set\(|src\(|@import|@font-face/i)
   })
 
-  it('every button in the prompt looks different until it can be used', () => {
-    const waiting = ruleBodies(OVERLAY_CSS).find(({ selector }) => selector === ':is(.fill,.identity,.choice,.code):disabled')
-    expect(waiting?.body).toContain('background-color:var(--off)')
-    expect(waiting?.body).toContain('color:var(--off-ink)')
+  it('a waiting button is never painted like a ready one', () => {
+    const waiting = ruleBodies(OVERLAY_CSS).filter(({ selector }) => selector === ':is(.fill,.identity,.choice,.code):disabled')
+    expect(waiting).toHaveLength(2)
+    const ready = ruleBodies(OVERLAY_CSS)
+      .filter(({ selector }) => selector === '.fill' || selector === 'button,select')
+      .map(({ body }) => /background-color:([^;]+)/.exec(body)?.[1])
+    expect(ready).toHaveLength(4)
+    for (const { body } of waiting) {
+      const colour = /background-color:([^;]+)/.exec(body)?.[1]
+      expect(colour).toMatch(/^#[0-9a-f]{6}$/)
+      expect(ready).not.toContain(colour)
+    }
   })
 })

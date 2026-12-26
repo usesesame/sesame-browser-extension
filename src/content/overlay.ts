@@ -1,7 +1,7 @@
 // Closed shadow root; never reads field values or submits.
 import { clearLoginTarget, isFillFocus, isLoginTarget } from './field-writer'
 import { overlayPlacement } from './overlay-placement'
-import { OVERLAY_TOKEN_CSS } from './overlay-tokens'
+import { OVERLAY_TOKENS } from './overlay-tokens'
 import {
   clearIdentityFillAnchor,
   declaresIdentityField,
@@ -40,17 +40,20 @@ export { REGISTRATION_CHOICES, registrationChoiceStyle }
 
 const CONFIRMATION_MS = 2_800
 
-// Static stylesheet set via textContent, never parsed as markup.
-export const OVERLAY_CSS = `
-        :host{all:initial;opacity:1 !important}
-        ${OVERLAY_TOKEN_CSS}
-        .card{box-sizing:border-box;display:inline-flex;flex-wrap:wrap;max-width:calc(100vw - 16px);align-items:center;gap:6px;padding:6px;
-          font-family:var(--font-ui);font-size:var(--type-3);line-height:1.2;background:var(--surface);color:var(--text);
-          border-radius:15px;box-shadow:var(--shadow-pop)}
-        .card:has(.status:not(:empty)){flex-wrap:wrap;max-width:calc(100vw - 32px)}
+const HOST_RULES = `
+        :host{all:initial;opacity:1 !important;clip:auto !important;clip-path:none !important;contain:none !important;
+          content-visibility:visible !important;outline:0 !important;overflow:visible !important;zoom:1 !important}
+        :host::before,:host::after{content:none !important}`
+
+const PROMPT_RULES = `
+        .card{all:initial;visibility:inherit;pointer-events:inherit;direction:ltr;
+          box-sizing:border-box;display:flex;flex:none;flex-wrap:wrap;width:max-content;max-width:calc(100vw - 16px);align-items:center;gap:6px;
+          border:1px solid transparent;padding:5px;font-family:system-ui,sans-serif;font-size:var(--type-3);line-height:1.2;
+          background:var(--surface);color:var(--text);border-radius:15px;box-shadow:var(--shadow-pop)}
+        .card:has(.status:not(:empty)){max-width:calc(100vw - 32px)}
         .mark{display:inline-grid;place-items:center;width:30px;height:32px;flex:0 0 30px;color:var(--accent-link)}
         .mark svg{display:block;width:32px;height:32px}
-        button,select{font:inherit;box-sizing:border-box;min-height:32px;margin:0;border:0;border-radius:9px;padding:0 12px 1px;
+        button,select{font:inherit;box-sizing:border-box;min-height:32px;margin:0;border:1px solid transparent;border-radius:9px;padding:0 11px 1px;
           background-color:var(--soft);color:var(--text);cursor:pointer;font-weight:var(--weight-bold);white-space:nowrap;
           transition:background-color var(--t-fast) ease,color var(--t-fast) ease,transform var(--t-mid) var(--ease-out)}
         [hidden]{display:none}
@@ -61,27 +64,27 @@ export const OVERLAY_CSS = `
         :is(.identity,.choice,.code):active:not(:disabled){background-color:var(--soft-press)}
         button:active:not(:disabled){transform:scale(.98);transition-duration:var(--t-press)}
         :is(.fill,.identity,.choice,.code):disabled{background-color:var(--off);color:var(--off-ink);cursor:default}
-        .choice{appearance:none;padding-right:28px;font-weight:var(--weight-medium);
+        .choice{appearance:none;padding-right:27px;font-weight:var(--weight-medium);
           background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);
           background-position:right 15px center,right 11px center;background-size:4px 4px;background-repeat:no-repeat}
         .choice option{background-color:var(--surface);color:var(--text)}
-        .card:has(.choice:not([hidden])){width:320px}
-        .card:has(.choice:not([hidden])) .fill{flex:1}
-        .card:has(.choice:not([hidden])) .close{order:1}
-        .card:has(.choice:not([hidden])) :is(.choice,.identity){order:2;flex:1 1 auto}
-        .card:has(.choice:not([hidden])) .identity{order:3}
-        .card:has(.choice:not([hidden])) .status:not(:empty){order:4;flex:1 0 100%;max-width:none}
+        .card:has(.choice:not([hidden])){width:344px}
+        .card:has(.choice:not([hidden])) .fill{flex:1;white-space:normal}
+        .card:has(.choice:not([hidden])) :is(.choice,.identity){flex:1 1 auto}
+        .card:has(.choice:not([hidden])) .status:not(:empty){flex:1 0 100%;max-width:none}
         .status{min-width:0;max-width:220px;overflow-wrap:anywhere;padding-inline:4px;color:var(--text-2);font-size:var(--type-2);line-height:1.35}
         .status:empty{position:absolute;padding:0}
         .status.complete{font-size:var(--type-3);font-weight:var(--weight-bold);color:var(--stage-ink)}
         .status.complete::before{content:'';display:inline-block;width:5px;height:10px;margin:0 11px 1px 3px;
           border:solid var(--gold);border-width:0 2px 2px 0;transform:rotate(45deg)}
         .card:has(.complete) .mark,.card:has(.complete) .close{display:none}
-        .card:has(.complete){min-height:44px;padding:0 16px 0 14px;background:var(--stage)}
+        .card:has(.complete){min-height:44px;padding:0 15px 0 13px;background:var(--stage)}
         .card button:focus-visible,.choice:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
         .close{display:inline-grid;place-items:center;width:28px;min-height:28px;height:28px;border-radius:8px;padding:0 0 1px;
           background-color:transparent;color:var(--text-muted);font-size:18px;font-weight:400;line-height:1}
-        .close:hover{background-color:var(--control-active);color:var(--text)}
+        .close:hover{background-color:var(--control-active);color:var(--text)}`
+
+const MOTION_RULES = `
         @media (prefers-reduced-motion:no-preference){
           .card{animation:arrive var(--t-mid) var(--ease-out)}
           .card:has(.complete){animation:arrive var(--t-mid) var(--ease-out),confirmation ${CONFIRMATION_MS}ms ease both}
@@ -97,6 +100,17 @@ export const OVERLAY_CSS = `
           from{opacity:0;transform:rotate(45deg) scale(.4)}
           to{opacity:1;transform:rotate(45deg) scale(1)}
         }`
+
+function withValues(rules: string, values: Record<string, string>): string {
+  return rules.replace(/var\(--([a-z0-9-]+)\)/g, (_, name: string) => values[name] ?? '')
+}
+
+export const OVERLAY_CSS = [
+  HOST_RULES,
+  withValues(PROMPT_RULES, OVERLAY_TOKENS.light),
+  `@media (prefers-color-scheme:dark){${withValues(PROMPT_RULES, OVERLAY_TOKENS.dark)}}`,
+  withValues(MOTION_RULES, OVERLAY_TOKENS.light),
+].join('\n')
 
 export interface OverlayOptions {
   onFillRequest(): Promise<unknown> | unknown
@@ -267,6 +281,8 @@ export function attachInlineButton(options: OverlayOptions): () => void {
   let layoutFrame: number | undefined
   let lastBounds: DOMRect | undefined
   let layoutChanged = false
+  let arrange: ((signUp: boolean) => void) | undefined
+  let arrangedForSignUp = false
   const sizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(positionOverlay)
   const fieldObserver = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(entries => {
     const entry = entries[entries.length - 1]
@@ -351,7 +367,13 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     close.setAttribute('aria-label', 'Dismiss')
     close.textContent = '×'
 
-    card.append(mark, fill, identityFill, cardFill, codeFill, generate, statusNode, close)
+    arrange = (signUp) => {
+      arrangedForSignUp = signUp
+      card.append(...(signUp
+        ? [mark, fill, close, generate, identityFill, cardFill, codeFill, statusNode]
+        : [mark, fill, identityFill, cardFill, codeFill, generate, statusNode, close]))
+    }
+    arrange(registrationMode)
     shadow.append(card)
 
     button = fill
@@ -439,6 +461,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     identityMode = plan.kind === 'identity'
     cardFieldsAvailable = plan.cardFields
     registrationMode = plan.kind === 'registration'
+    if (registrationMode !== arrangedForSignUp) arrange?.(registrationMode)
     identityFieldsAvailable = plan.identityFields
     if (status) status.textContent = ''
     if (host) {

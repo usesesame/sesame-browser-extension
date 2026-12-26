@@ -12,6 +12,8 @@ const OBSERVER_DELAY_MS = 100
 const VISIBLE_HOLD_MS = 100
 const VISIBILITY_ATTRIBUTES = ['class', 'style', 'hidden', 'open', 'popover']
 const FRESH_READING_TIMEOUT_MS = 1000
+const SMALLEST_READABLE_ZOOM = 0.5
+const SMALLEST_SHOWN_SHARE = 0.95
 const MASK_PROPERTIES = [
   'mask-image',
   '-webkit-mask-image',
@@ -56,6 +58,7 @@ function styleUnsafeForRelease(style: CSSStyleDeclaration): boolean {
 }
 
 function chainUnsafeForRelease(element: Element): boolean {
+  if (element.currentCSSZoom < SMALLEST_READABLE_ZOOM) return true
   let node: Element | null = element
   while (node) {
     if (styleUnsafeForRelease(getComputedStyle(node))) return true
@@ -141,7 +144,7 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
       onChange()
       return
     }
-    lastVisible = entry.isVisible === true && entry.isIntersecting === true
+    lastVisible = entry.isVisible === true && entry.isIntersecting && entry.intersectionRatio >= SMALLEST_SHOWN_SHARE
     if (!lastVisible) {
       settleFresh(false)
       disarm()

@@ -12,6 +12,8 @@ select {
 select:hover { background-color: var(--soft-hover); }
 select:disabled { color: var(--off-ink); background-color: var(--off); cursor: not-allowed; opacity: 1; }
 
+@position-try --fitted { bottom: .375rem; max-height: none; align-self: stretch; }
+
 @supports (appearance: base-select) {
   select, ::picker(select) { appearance: base-select; }
   select { display: inline-flex; align-items: center; justify-content: space-between; }
@@ -24,6 +26,7 @@ select:disabled { color: var(--off-ink); background-color: var(--off); cursor: n
     width: anchor-size(width);
     max-height: 15.5rem;
     margin: .3125rem 0;
+    position-try-fallbacks: flip-block, --fitted;
     border: 0;
     border-radius: var(--radius-xl);
     padding: .3125rem;

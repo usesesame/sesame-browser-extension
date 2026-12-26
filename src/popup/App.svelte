@@ -756,10 +756,10 @@
           {#if !desktopNeedsRecovery && (identityFields.length > 0 || cardFields.length > 0 || codeKind !== null)}
             <div class="more" class:stacked={desktopState !== 'ready' || identityWorking || cardWorking || codeWorking}>
               {#if identityFields.length > 0}
-                <FillButton onClick={fillIdentity} disabled={!desktopFillAvailable} loading={identityWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Fill identity')} secondary={primaryAction !== 'identity'} done={identityFeedback === IDENTITY_FILLED ? 'Filled' : ''} />
+                <FillButton onClick={fillIdentity} disabled={!desktopFillAvailable} loading={identityWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Fill identity')} secondary={primaryAction !== 'identity'} done={identityFeedback === IDENTITY_FILLED ? IDENTITY_FILLED : ''} doneShort="Filled" />
               {/if}
               {#if cardFields.length > 0}
-                <FillButton onClick={fillCard} disabled={!desktopFillAvailable} loading={cardWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Fill card')} secondary={primaryAction !== 'card'} done={cardFeedback === CARD_FILLED ? 'Filled' : ''} />
+                <FillButton onClick={fillCard} disabled={!desktopFillAvailable} loading={cardWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Fill card')} secondary={primaryAction !== 'card'} done={cardFeedback === CARD_FILLED ? CARD_FILLED : ''} doneShort="Filled" />
               {/if}
               {#if codeKind !== null}
                 <FillButton onClick={fillCode} disabled={!desktopFillAvailable} loading={codeWorking} loadingLabel={waitingForDesktopMessage()} label={pageActionLabel(desktopState, 'Fill code')} secondary={primaryAction !== 'code'} />

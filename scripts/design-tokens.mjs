@@ -10,7 +10,6 @@ const pageTarget = join(root, 'src', 'shared', 'dark-tokens.css')
 const DESKTOP_TOKENS_COMMIT = '3fb7e10b0a109851eb0b5fa6d7926889fa58332a'
 const DESKTOP_TOKENS_SHA256 = 'ce22fdf2e3845482c3dc672a29af66dabc4a1a363616ba22e62ae522a0e1f752'
 const OVERLAY_TOKENS = [
-  'font-ui',
   'type-2',
   'type-3',
   'weight-medium',
@@ -86,28 +85,26 @@ function collect() {
     throw new Error(`design/tokens.css is missing overlay tokens: ${missing.join(', ')}`)
   }
   const pick = (map, fallback) => OVERLAY_TOKENS
-    .map((name) => `  --${name}: ${pixels(map.get(name) ?? fallback.get(name))};`)
+    .map((name) => `    '${name}': '${pixels(map.get(name) ?? fallback.get(name))}',`)
     .join('\n')
   return { light: pick(light, light), dark: pick(dark, light) }
 }
 
 function render({ light, dark }) {
-  const indentedDark = dark.split('\n').map((line) => `  ${line}`).join('\n')
   return `// GENERATED FILE. Do not edit.
 //
 // Written from design/tokens.css. Run \`npm run design:tokens:sync\`;
-// \`npm run design:tokens:check\` fails when stale. The overlay's shadow
-// host sets \`all:initial\`, so it needs this bounded copy.
+// \`npm run design:tokens:check\` fails when stale. The prompt writes these
+// values into its style sheet, because a page can change custom properties.
 
-export const OVERLAY_TOKEN_CSS = \`:host {
+export const OVERLAY_TOKENS: Record<'light' | 'dark', Record<string, string>> = {
+  light: {
 ${light}
+  },
+  dark: {
+${dark}
+  },
 }
-
-@media (prefers-color-scheme: dark) {
-  :host {
-${indentedDark}
-  }
-}\`
 `
 }
 
@@ -169,8 +166,12 @@ if (mode === 'sync') {
   }
 
   const overlay = readFileSync(join(root, 'src', 'content', 'overlay.ts'), 'utf8')
-  if (!/import \{ OVERLAY_TOKEN_CSS \} from '\.\/overlay-tokens'/.test(overlay) || !/\$\{OVERLAY_TOKEN_CSS\}/.test(overlay)) {
-    console.error('design tokens: overlay.ts must import and interpolate OVERLAY_TOKEN_CSS from ./overlay-tokens.')
+  const used = new Set([...overlay.matchAll(/var\(--([a-z0-9-]+)\)/g)].map((match) => match[1]))
+  const unknown = [...used].filter((name) => !OVERLAY_TOKENS.includes(name))
+  const unused = OVERLAY_TOKENS.filter((name) => !used.has(name))
+  if (unknown.length > 0 || unused.length > 0) {
+    if (unknown.length > 0) console.error(`design tokens: overlay.ts uses tokens its copy does not have: ${unknown.join(', ')}. Add them to OVERLAY_TOKENS.`)
+    if (unused.length > 0) console.error(`design tokens: overlay.ts no longer uses: ${unused.join(', ')}. Remove them from OVERLAY_TOKENS.`)
     process.exit(1)
   }
   const hardcoded = overlay.match(/#[0-9a-fA-F]{6}/g)

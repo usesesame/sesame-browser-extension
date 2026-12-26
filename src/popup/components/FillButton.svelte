@@ -8,6 +8,7 @@
   export let loadingLabel: string = 'Filling…'
   export let secondary: boolean = false
   export let done: string = ''
+  export let doneShort: string = ''
 </script>
 
 <div class="action">
@@ -16,7 +17,7 @@
     <span aria-live="polite">{loading ? loadingLabel : label}</span>
   </button>
   {#if done && !loading}
-    <p class="fill-feedback done" role="status"><Icon name="check" size={18} drawn />{done}</p>
+    <p class="fill-feedback done" role="status"><Icon name="check" size={18} drawn />{#if !doneShort}{done}{:else}<span aria-hidden="true">{doneShort}</span><span class="spoken">{done}</span>{/if}</p>
   {/if}
 </div>
 
@@ -26,5 +27,6 @@
   .btn.primary.busy:is(:disabled, :disabled:hover) { color: var(--gold-ink); background-color: var(--gold); }
   .done { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: var(--space-2); border-radius: var(--radius-key); color: var(--on-accent); background: var(--accent); font-weight: var(--weight-bold); pointer-events: none; animation: filled-in var(--t-in) var(--glide) both; transition: opacity var(--t-mid) ease; }
   .action:is(:hover, :focus-within) .done { opacity: 0; transition-delay: 1.6s; }
+  .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   @keyframes filled-in { from { clip-path: inset(0 50% round .6875rem); } to { clip-path: inset(0 0 round .6875rem); } }
 </style>
