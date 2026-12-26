@@ -2041,18 +2041,66 @@ describe('extension browser suite', () => {
     })
   }, 30000)
 
-  it('refuses release while the page paints a view transition over the prompt', async () => {
+  it.each([
+    ['over the prompt', '::view-transition-group(root){animation:stay 60s}'
+      + '::view-transition-old(root),::view-transition-new(root){animation:none;opacity:0}'],
+    ['of one cover over the prompt', ':root{view-transition-name:none}'
+      + '#cover{position:fixed;inset:0;background:#fff;pointer-events:none;view-transition-name:cover}'
+      + '::view-transition-group(cover),::view-transition-old(cover),::view-transition-new(cover){animation:stay 60s}'],
+  ])('refuses release while the page paints a view transition %s', async (_, css) => {
     await withArmedLoginOverlay(async (current) => {
       await current.addStyleTag({ content: '@keyframes stay{}'
-        + '::view-transition{pointer-events:none;background:#fff;animation:stay 60s}'
-        + '::view-transition-group(root){animation:stay 60s}'
-        + '::view-transition-old(root),::view-transition-new(root){animation:none;opacity:0}' })
+        + '::view-transition{pointer-events:none;background:#fff;animation:stay 60s}' + css })
       const point = await overlayButtonCenter(current)
+      await current.evaluate(() => {
+        const cover = document.createElement('div')
+        cover.id = 'cover'
+        document.body.append(cover)
+      })
+      await waitForReleaseEnabled(current, 'Fill with Sesame')
       await current.evaluate(() => { document.startViewTransition(() => {}) })
       await current.mouse.click(point.x, point.y)
+      await expect.poll(() => closedShadowTextDisabled(current, 'Fill with Sesame'), { timeout: 5000 }).toBe(true)
       await new Promise((resolve) => setTimeout(resolve, 600))
+      expect(await closedShadowTextDisabled(current, 'Fill with Sesame')).toBe(true)
       await current.mouse.click(point.x, point.y)
       await expectNothingFilled(current)
+    })
+  }, 30000)
+
+  it.each([
+    ['a dialog of the page', '<dialog></dialog>'],
+    ['a web component that shows its slot in a dialog', '<x-dialog></x-dialog>'],
+    ['a web component inside another', '<x-dialog inner></x-dialog>'],
+    ['a part of the page in fullscreen', '<section></section>'],
+  ])('shows no prompt beside a field inside %s', async (_, markup) => {
+    await withArmedLoginOverlay(async (current) => {
+      const open = () => current.evaluate(() => document.querySelector('[id^="sesame-overlay-"]')?.matches(':popover-open') ?? false)
+      expect(await open()).toBe(true)
+      await current.evaluate(async (html) => {
+        const field = document.getElementById('username') as HTMLInputElement
+        const parts = [field, document.getElementById('password')!]
+        field.blur()
+        document.body.insertAdjacentHTML('beforeend', html)
+        const layer = document.body.lastElementChild as HTMLElement
+        layer.append(...parts)
+        if (layer.localName === 'section') await layer.requestFullscreen()
+        else if (layer instanceof HTMLDialogElement) layer.showModal()
+        else {
+          const root = layer.attachShadow({ mode: 'open' })
+          root.innerHTML = layer.hasAttribute('inner')
+            ? '<x-frame><slot></slot></x-frame>'
+            : '<dialog><slot></slot></dialog>'
+          const inner = root.querySelector('x-frame')
+          if (inner) inner.attachShadow({ mode: 'open' }).innerHTML = '<dialog><slot></slot></dialog>'
+          ;(inner?.shadowRoot ?? root).querySelector('dialog')!.showModal()
+        }
+        field.blur()
+        field.focus()
+      }, markup)
+      expect(await current.evaluate(() => document.activeElement?.id)).toBe('username')
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      expect(await open()).toBe(false)
     })
   }, 30000)
 
@@ -2222,6 +2270,35 @@ describe('extension browser suite', () => {
       await waitForReleaseEnabled(current, 'Fill with Sesame')
       await settledPrompt(current)
       expect(await promptPicture(current) === expected, 'the prompt looks the same').toBe(true)
+      await expectFillsAfterRecovery(current)
+    })
+  }, 30000)
+
+  it.each([
+    ['covers it', 'inset:0;width:100%;height:100%;background:#fff'],
+    ['lays a pale film over it', 'inset:0;width:100%;height:100%;background:#fff;opacity:.05'],
+    ['blurs what is behind', 'inset:0;width:100%;height:100%;background:none;backdrop-filter:blur(12px)'],
+    ['covers the start of the label', 'left:20px;top:20px;width:60%;height:60%;background:#fff'],
+  ])('refuses release while a popover in a closed shadow root %s', async (_, style) => {
+    await withArmedLoginOverlay(async (current) => {
+      const point = await overlayButtonCenter(current)
+      await current.evaluate((css) => {
+        const shell = document.createElement('div')
+        const popover = document.createElement('div')
+        popover.popover = 'manual'
+        popover.style.cssText = 'pointer-events:none;border:0;margin:0;padding:0;position:fixed;' + css
+        shell.attachShadow({ mode: 'closed' }).append(popover)
+        document.body.append(shell)
+        Object.assign(globalThis, { coverPrompt: () => popover.showPopover(), uncoverPrompt: () => popover.hidePopover() })
+      }, style)
+      await waitForReleaseEnabled(current, 'Fill with Sesame')
+      await runOnNextPointerDown(current, 'coverPrompt()')
+      await current.mouse.click(point.x, point.y)
+      await expectNothingFilled(current)
+      expect(await closedShadowTextDisabled(current, 'Fill with Sesame')).toBe(true)
+      await current.mouse.click(point.x, point.y)
+      await expectNothingFilled(current)
+      await current.evaluate(() => (globalThis as unknown as { uncoverPrompt: () => void }).uncoverPrompt())
       await expectFillsAfterRecovery(current)
     })
   }, 30000)

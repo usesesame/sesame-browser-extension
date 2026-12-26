@@ -101,11 +101,16 @@ function layerOpenInTree(root: Document | ShadowRoot, prompt: Element | null): b
   return false
 }
 
+function shownInside(node: Node): Node | null {
+  if (node instanceof ShadowRoot) return node.host
+  return (node instanceof Element && node.assignedSlot) || node.parentNode
+}
+
 export function insidePageLayer(field: Element): boolean {
   let node: Node | null = field
   while (node) {
-    if (node instanceof Element && opensAbovePage(node)) return true
-    node = node instanceof ShadowRoot ? node.host : node.parentNode
+    if (node instanceof Element && (node === document.fullscreenElement || opensAbovePage(node))) return true
+    node = shownInside(node)
   }
   return false
 }
