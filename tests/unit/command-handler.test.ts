@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { handleExtensionCommand } from '../../src/background/command-handler'
-import { FILL_MESSAGES } from '../../src/popup/login-messages'
+import { FILL_MESSAGES } from '../../src/shared/fill-messages'
 
 const tab = { id: 8, url: 'https://example.test/login', active: true }
 
 function setup() {
   const coordinator = {
     fillActivePage: vi.fn().mockResolvedValue({ phase: { name: 'failed', code: 'page-restricted' } }),
-    fillIdentityActivePage: vi.fn(),
+    fillIdentityActivePage: vi.fn().mockResolvedValue({ ok: true, filledFields: ['email'] }),
   }
   const notice = { hold: vi.fn(), forget: vi.fn() }
   const readTab = vi.fn().mockResolvedValue(tab)
@@ -46,11 +46,11 @@ describe('login shortcut recovery', () => {
     expect(notice.hold).not.toHaveBeenCalled()
   })
 
-  it.each(['approval-declined', 'cancelled', 'page-changed'])('does not turn %s into a permission warning', async code => {
+  it.each(['approval-declined', 'cancelled', 'page-changed', 'multiple-matches', 'fill-in-progress', 'page-check-failed'])('does not turn %s into a permission warning', async code => {
     const { coordinator, notice, run } = setup()
     coordinator.fillActivePage.mockResolvedValue({ phase: { name: 'failed', code } })
     await run()
-    expect(notice.hold).not.toHaveBeenCalled()
+    expect(notice.hold).toHaveBeenCalledExactlyOnceWith(8, { state: 'unavailable', code })
   })
 
   it('clears the warning after a successful retry', async () => {
@@ -69,4 +69,12 @@ describe('login shortcut recovery', () => {
     expect(coordinator.fillActivePage).not.toHaveBeenCalled()
     expect(notice.hold).not.toHaveBeenCalled()
   })
+})
+
+it('reports an identity shortcut failure for the invoking page', async () => {
+  const { coordinator, notice, run } = setup()
+  coordinator.fillIdentityActivePage.mockResolvedValue({ ok: false, code: 'no-match' })
+  await run('fill-identity')
+  expect(coordinator.fillIdentityActivePage).toHaveBeenCalledExactlyOnceWith(undefined, { tabId: 8, origin: 'https://example.test' })
+  expect(notice.hold).toHaveBeenCalledExactlyOnceWith(8, { state: 'unavailable', code: 'no-match', surface: 'identity' })
 })

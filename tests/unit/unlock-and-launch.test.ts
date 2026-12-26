@@ -520,12 +520,12 @@ describe('overlay locked/offline labels, one-click flow, and card/create message
     expect(cardFillMessage({ ok: false, code: 'desktop-unavailable' })).toBe('Open Sesame, then try again.')
     expect(cardFillMessage({ ok: false, code: 'vault-locked' })).toBe('Unlock Sesame, then try again.')
     expect(cardFillMessage({ ok: false, code: 'no-match' })).toBe('Add a card in Sesame.')
-    expect(cardFillMessage({ ok: false, code: 'approval-timeout' })).toBe('Approval expired. Try again.')
+    expect(cardFillMessage({ ok: false, code: 'approval-timeout' })).toBe('Try again and approve the request in Sesame.')
     expect(cardFillMessage({ ok: false, code: 'protocol-mismatch' })).toBe('Update Sesame to fill this card.')
 
     expect(createMessage({ ok: true, usernameFilled: true })).toContain('email and password')
     expect(createMessage({ ok: false, code: 'locked' })).toBe('Unlock Sesame, then try again.')
-    expect(createMessage({ ok: false, code: 'timeout' })).toBe('Desktop disconnected. Reopen Sesame.')
+    expect(createMessage({ ok: false, code: 'timeout' })).toBe('Check your vault before trying again.')
     expect(generatedMessage({ state: 'created', usernameFilled: true })).toContain('email and password')
   })
 
@@ -547,7 +547,7 @@ describe('overlay locked/offline labels, one-click flow, and card/create message
     const statusText = () => roots.flatMap((root) => [...root.querySelectorAll('[role="status"]')])
       .map((node) => node.textContent ?? '')
       .join('')
-    expect(statusText()).toBe('No one-time code is available for this site.')
+    expect(statusText()).toBe('Check the code for this site in Sesame.')
 
     expect(showFillStatus({ state: 'unavailable', code: 'approval-declined', surface: 'change' })).toBe(true)
     expect(statusText()).toBe('Change declined. Nothing changed.')

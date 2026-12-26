@@ -7,7 +7,7 @@ import { createContextMenuFillHandler, ensureFillContextMenu } from './context-m
 import { INLINE_SETTINGS_KEY, loadInlineSettings, normalizePausedOrigins, pauseChangedOrigins } from '../permissions/inline-access'
 import { publicFillResult, type PublicFillResult } from './fill-result'
 import { createLastFillTracker } from './last-fill'
-import { createPopupResultRelay } from './popup-result'
+import { createPopupResultRelay, deliverFieldResult } from './popup-result'
 import { openDesktop } from './native-connection'
 import { createSaveSessionController, safeSignupCapturePayload } from './signup-capture'
 import { createPendingStore } from './pending-passwords'
@@ -21,7 +21,8 @@ import { createMissedResultNotice } from './missed-result'
 import { contentFillFailure, contentFillHandlers, isContentFillType, routeContentFill } from './content-fill'
 import { contentSenderPage } from './tab-context'
 
-const lastFill = createLastFillTracker()
+const missedResults = createMissedResultNotice(chrome.action, chrome.runtime.getManifest().action?.default_title ?? 'Sesame')
+const lastFill = createLastFillTracker(Date.now, missedResults.forget)
 const coordinator = createCoordinator(chromeBrowser, lastFill)
 const saveSession = createSaveSessionController()
 const pendingStore = createPendingStore(chrome.storage.session)
@@ -43,7 +44,6 @@ const generatedPasswords = createGeneratedPasswords({
 const CONNECTION_CACHE_MS = 4_000
 let cachedConnection: { checkedAt: number; value: Awaited<ReturnType<typeof coordinator.checkConnection>> } | undefined
 let connectionCheck: Promise<Awaited<ReturnType<typeof coordinator.checkConnection>>> | undefined
-const missedResults = createMissedResultNotice(chrome.action, chrome.runtime.getManifest().action?.default_title ?? 'Sesame')
 
 async function checkConnection(force = false) {
   if (!force && cachedConnection && Date.now() - cachedConnection.checkedAt < CONNECTION_CACHE_MS) {
@@ -72,9 +72,9 @@ const ensureContentScriptRegistered = createInlineRegistrationSync(async () => {
 
 const handleFillContextMenuClick = createContextMenuFillHandler({
   queryActiveTab: async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0],
-  fillActivePage: () => coordinator.fillActivePage(),
+  fillActivePage: (page) => coordinator.fillActivePage(undefined, page),
   toPublicResult: publicFillResult,
-  showStatus: (tabId, result) => presentFillStatus(tabId, result),
+  showStatus: presentFillStatus,
 })
 
 async function reconcileOpenTabs(onlyOrigins?: readonly string[]) {
@@ -135,7 +135,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (typeof changeInfo.url === 'string' || changeInfo.status === 'loading') {
     lastFill.clear(tabId)
     missedResults.forget(tabId)
-    coordinator.cancelActive(tabId)
+    coordinator.cancelActive(tabId, 'page-changed')
   }
 })
 chrome.tabs.onRemoved.addListener((tabId) => {
@@ -143,7 +143,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   generatedPasswords.forgetSubmittedUsername(tabId)
   void pendingStore.forget(tabId)
   lastFill.clear(tabId)
-  coordinator.cancelActive(tabId)
+  coordinator.cancelActive(tabId, 'page-changed')
   missedResults.forget(tabId)
 })
 
@@ -207,53 +207,16 @@ chrome.runtime.onConnect.addListener((port) => {
     })
     return
   }
-  if (port.name === 'sesame:identity-fill') {
-    let started = false
-    port.onMessage.addListener((message) => {
-      if (started || message?.type !== 'start') return
-      started = true
-      coordinator.fillIdentityActivePage().then((result) => {
-        cachedConnection = undefined
-        try { port.postMessage(result) } catch { /* noop */ }
-      }).catch(() => {
-        cachedConnection = undefined
-        try { port.postMessage({ ok: false, code: 'fill-failed' }) } catch { /* noop */ }
-      })
-    })
-    return
-  }
-  if (port.name === 'sesame:card-fill') {
-    let started = false
-    port.onMessage.addListener((message) => {
-      if (started || message?.type !== 'start') return
-      started = true
-      fillCardWhenEnabled().then((result) => {
-        cachedConnection = undefined
-        try { port.postMessage(result) } catch { return }
-      }).catch(() => {
-        cachedConnection = undefined
-        try { port.postMessage({ ok: false, code: 'fill-failed' }) } catch { return }
-      })
-    })
-    return
-  }
-  if (port.name === 'sesame:totp-fill') {
+  if (port.name === 'sesame:identity-fill' || port.name === 'sesame:card-fill' || port.name === 'sesame:totp-fill') {
     let started = false
     port.onMessage.addListener((message) => {
       if (started || message?.type !== 'start') return
       started = true
       const deliver = popupResultRelay(port)
-      coordinator.fillOneTimeCodeActivePage().then((result) => {
-        cachedConnection = undefined
-        const page: PublicFillResult | undefined = result.ok
-          ? undefined
-          : { state: 'unavailable', code: result.code, surface: 'totp' }
-        void deliver(result, page)
-      }).catch(() => {
-        cachedConnection = undefined
-        const failed = { ok: false, code: 'fill-failed' }
-        void deliver(failed, { state: 'unavailable', code: 'fill-failed', surface: 'totp' })
-      })
+      const surface = port.name === 'sesame:identity-fill' ? 'identity' : port.name === 'sesame:card-fill' ? 'card' : 'totp'
+      const request = surface === 'identity' ? coordinator.fillIdentityActivePage()
+        : surface === 'card' ? fillCardWhenEnabled() : coordinator.fillOneTimeCodeActivePage()
+      void deliverFieldResult(deliver, surface, request.finally(() => { cachedConnection = undefined }))
     })
     return
   }
@@ -491,24 +454,30 @@ function detachInlineOverlay() {
   target.sesameDetachInlineButton = undefined
 }
 
-function presentOverlayStatus(result: unknown): boolean {
+function presentOverlayStatus(result: unknown, origin: string): boolean {
+  if (location.origin !== origin) return false
   const target = globalThis as typeof globalThis & { sesameShowFillStatus?: (value: unknown) => boolean }
   return target.sesameShowFillStatus?.(result) === true
 }
 
-async function presentFillStatus(tabId: number, result: PublicFillResult): Promise<boolean> {
+async function presentFillStatus(tabId: number, result: PublicFillResult, origin: string): Promise<boolean> {
   let shown = false
   try {
     const [injection] = await chrome.scripting.executeScript({
       target: { tabId },
       func: presentOverlayStatus,
-      args: [result],
+      args: [result, origin],
     })
     shown = injection?.result === true
   } catch {
     shown = false
   }
-  return shown || missedResults.hold(tabId, result)
+  if (shown || result.state === 'filled') {
+    missedResults.forget(tabId)
+    return shown
+  }
+  if (fillPageOrigin((await chrome.tabs.get(tabId)).url) !== origin) return false
+  return missedResults.hold(tabId, result)
 }
 
 function popupResultRelay(port: chrome.runtime.Port) {

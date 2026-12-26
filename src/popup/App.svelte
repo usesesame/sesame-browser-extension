@@ -12,7 +12,8 @@
   import { REGISTRATION_CHOICES, registrationChoiceStyle } from '../shared/password-choices'
   import { GENERATED_MESSAGES, acceptMessage, generatedMessage, type PendingKindView } from './generated-messages'
   import { pageSurfaceView, type PageKind } from './page-surfaces'
-  import { FILL_MESSAGES, IDENTITY_MESSAGES, SAVE_MESSAGES, cardError, codeError, noFillableLoginMessage } from './login-messages'
+  import { SAVE_MESSAGES } from './login-messages'
+  import { FILL_MESSAGES, failureMessage } from '../shared/fill-messages'
   import { createRevisionGate } from './pending-revision'
   import {
     CHECKING_PRESENTATION, CONNECTION_RESPONSE_TIMEOUT_MS, DESKTOP_RELEASES_URL, presentConnection, type ConnectionPresentation,
@@ -334,7 +335,7 @@
         resolve(value)
       }
       port.onMessage.addListener((message) => { finish(message); port.disconnect() })
-      port.onDisconnect.addListener(() => finish({ state: 'unavailable', code: 'host-disconnected' }))
+      port.onDisconnect.addListener(() => finish({ state: 'unavailable', code: 'fill-interrupted' }))
       port.postMessage({ type: 'start' })
     })
     fillWorking = false
@@ -343,19 +344,8 @@
       if (activeTabId !== null) await armSave(activeTabId)
       fillFeedback = fillMatchExplanation(result.matchKind) ?? FILLED
     } else {
-      fillFeedback = unavailableFillMessage(result)
+      fillFeedback = failureMessage(result)
     }
-  }
-
-  function unavailableFillMessage(result: any): string {
-    if (result?.surface === 'totp') return codeError(result?.code)
-    if (result?.surface === 'change' || result?.surface === 'create') {
-      return lookalikeWarningForResult(result) ?? generatedMessage(result)
-    }
-    return lookalikeWarningForResult(result)
-      ?? (result?.code === 'no-match' && page.hostname
-        ? noFillableLoginMessage(page.hostname)
-        : FILL_MESSAGES[result?.code] ?? 'Sesame could not fill this form.')
   }
 
   function clearFilledNotes() {
@@ -377,14 +367,14 @@
         resolve(value)
       }
       port.onMessage.addListener((message) => { finish(message); port.disconnect() })
-      port.onDisconnect.addListener(() => finish({ ok: false, code: 'host-disconnected' }))
+      port.onDisconnect.addListener(() => finish({ ok: false, code: 'fill-interrupted' }))
       port.postMessage({ type: 'start' })
     })
     identityWorking = false
     if (desktopState !== 'ready') void checkDesktop(true)
     identityFeedback = result?.ok === true
       ? IDENTITY_FILLED
-      : IDENTITY_MESSAGES[result?.code] ?? 'Sesame could not fill this form.'
+      : failureMessage(result, 'identity')
   }
 
   async function fillCard() {
@@ -397,12 +387,12 @@
       let settled = false
       const finish = (value: any) => { if (!settled) { settled = true; resolve(value) } }
       port.onMessage.addListener((message) => { finish(message); port.disconnect() })
-      port.onDisconnect.addListener(() => finish({ ok: false, code: 'host-disconnected' }))
+      port.onDisconnect.addListener(() => finish({ ok: false, code: 'fill-interrupted' }))
       port.postMessage({ type: 'start' })
     })
     cardWorking = false
     if (desktopState !== 'ready') void checkDesktop(true)
-    cardFeedback = result?.ok === true ? CARD_FILLED : cardError(result?.code)
+    cardFeedback = result?.ok === true ? CARD_FILLED : failureMessage(result, 'card')
   }
 
   async function fillCode() {
@@ -420,7 +410,7 @@
           resolve(value)
         }
         port.onMessage.addListener((message) => { finish(message); port.disconnect() })
-        port.onDisconnect.addListener(() => finish({ ok: false, code: 'host-disconnected' }))
+        port.onDisconnect.addListener(() => finish({ ok: false, code: 'fill-interrupted' }))
         port.postMessage({ type: 'start' })
       })
       if (desktopState !== 'ready') void checkDesktop(true)
@@ -431,10 +421,10 @@
         codeKind = null
         codeFeedback = secondsMessage
       } else {
-        codeFeedback = codeError(result?.code)
+        codeFeedback = failureMessage(result, 'totp')
       }
     } catch {
-      codeFeedback = 'Sesame could not fill the code.'
+      codeFeedback = FILL_MESSAGES['fill-interrupted']
     } finally {
       codeWorking = false
     }
@@ -451,7 +441,7 @@
         resolve(value)
       }
       port.onMessage.addListener((message) => { finish(message); port.disconnect() })
-      port.onDisconnect.addListener(() => finish({ state: 'unavailable', code: 'host-disconnected' }))
+      port.onDisconnect.addListener(() => finish({ state: 'unavailable', code: 'fill-interrupted' }))
       port.postMessage({ type: 'start', style: selected.style, size: selected.size })
     })
   }
@@ -468,7 +458,7 @@
         setPendingKind('new')
         fillFeedback = ''
       } else {
-        fillFeedback = generatedMessage(result)
+        fillFeedback = generatedMessage(result, 'create')
       }
     } catch {
       fillFeedback = generatedMessage(null)
@@ -574,7 +564,10 @@
         return
       }
       if (response?.state === 'missed') {
-        fillFeedback = unavailableFillMessage(response.result)
+        const result = response.result
+        if (result?.code === 'multiple-matches' && (!result.surface || result.surface === 'login')
+          && (page.kind === 'ambiguous' || page.kind === 'login' || page.kind === 'username')) return
+        fillFeedback = failureMessage(result)
         return
       }
       if (response?.state !== 'filled') return
@@ -648,13 +641,13 @@
 
   const PAGE_LINES: Record<Exclude<PageKind, 'none'>, string> = {
     checking: 'Checking this page',
-    restricted: 'Sesame cannot fill this page.',
-    unchecked: 'Refresh to check this page again.',
+    restricted: FILL_MESSAGES['page-restricted'],
+    unchecked: FILL_MESSAGES['page-check-failed'],
     login: 'Sign-in page',
     username: 'Sign-in page',
     registration: 'Sesame keeps the new login.',
     'password-change': 'Fills your current password and creates a new one.',
-    ambiguous: 'More than one password form is visible.',
+    ambiguous: FILL_MESSAGES['multiple-matches'],
   }
 
   function otherFieldsLine(code: OneTimeCodeKind | null, card: string[], identity: string[]): string {

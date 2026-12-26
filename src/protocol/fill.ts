@@ -45,8 +45,9 @@ export function normalizeInspection(raw: unknown): PageInspection | { ok: false;
     return { ok: false, code: 'invalid-inspection' }
   }
   if (raw.ok !== true) {
-    return raw.ok === false && raw.code === 'no-fields' && hasExactKeys(raw, new Set(['ok', 'code']))
-      ? { ok: false, code: 'no-fields' }
+    return raw.ok === false && (raw.code === 'no-fields' || raw.code === 'multiple-matches')
+      && hasExactKeys(raw, new Set(['ok', 'code']))
+      ? { ok: false, code: raw.code }
       : { ok: false, code: 'invalid-inspection' }
   }
   if (!hasExactKeys(raw, new Set(['ok', 'surface', 'hasPasswordField', 'hasUsernameField']))) {
