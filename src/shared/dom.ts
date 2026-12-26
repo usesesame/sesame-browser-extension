@@ -1,3 +1,45 @@
+type DocumentProperty = 'documentElement' | 'activeElement' | 'fullscreenElement' | 'visibilityState' | 'readyState'
+
+export function documentProperty<Key extends DocumentProperty>(key: Key): Document[Key] {
+  return Reflect.get(Document.prototype, key, document) as Document[Key]
+}
+
+type DocumentMethod = 'elementFromPoint' | 'createTreeWalker' | 'getElementById' | 'querySelectorAll'
+  | 'createElement' | 'createElementNS' | 'addEventListener' | 'removeEventListener'
+
+export function documentMethod<Key extends DocumentMethod>(key: Key, owner = document): Document[Key] {
+  const value = owner[key]
+  const method = typeof value === 'function' ? value : Document.prototype[key]
+  return method.bind(owner) as Document[Key]
+}
+
+export function rootElements(root: Document | ShadowRoot, selector: string) {
+  return root instanceof Document ? documentMethod('querySelectorAll', root)(selector) : root.querySelectorAll(selector)
+}
+
+export const MAX_SHADOW_DEPTH = 8
+
+export function focusedElement() {
+  let active = documentProperty('activeElement')
+  for (let depth = 0; active && depth < MAX_SHADOW_DEPTH; depth++) {
+    const inner = active.shadowRoot?.activeElement
+    if (!inner) break
+    active = inner
+  }
+  return active
+}
+
+function containsFocus(ancestor: Element) {
+  const focus = focusedElement()
+  if (!focus || !Element.prototype.matches.call(focus, ':focus')) return false
+  let node: Node | null = focus
+  for (let depth = 0; node && depth <= 256; depth++) {
+    if (node === ancestor) return true
+    node = composedParentNode(node)
+  }
+  return false
+}
+
 export interface VisibleInputOptions {
   excludePassword?: boolean
   rejectAriaHiddenAncestor?: boolean
@@ -29,10 +71,12 @@ function elementVisibility(element: HTMLElement, minimumSize: number): Visibilit
   let target: Element = element
   let current: Element | null = element
   for (let depth = 0; current; depth++) {
-    if (depth > 256 || Element.prototype.matches.call(current, '[hidden], [inert], [aria-hidden="true" i]')) return 'hidden'
+    if (depth > 256 || Element.prototype.hasAttribute.call(current, 'inert')) return 'hidden'
+    if (Element.prototype.getAttribute.call(current, 'aria-hidden')?.toLowerCase() === 'true'
+      && (current === element || !containsFocus(current))) return 'hidden'
     const style = getComputedStyle(current)
-    if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse'
-      || style.contentVisibility === 'hidden' || Number.parseFloat(style.opacity) === 0
+    if (current === element && (style.visibility === 'hidden' || style.visibility === 'collapse')) return 'hidden'
+    if (style.display === 'none' || style.contentVisibility === 'hidden' || Number.parseFloat(style.opacity) === 0
       || /opacity\(0(?:%|\.0+)?\)/.test(style.filter)
       || fullyClipped(style)) return 'hidden'
     if (style.position === 'fixed') fixed = true
@@ -49,7 +93,8 @@ function elementVisibility(element: HTMLElement, minimumSize: number): Visibilit
   if (bounds.right <= 0 || bounds.bottom <= 0 || bounds.left >= window.innerWidth || bounds.top >= window.innerHeight) {
     return fixed ? 'hidden' : 'visible'
   }
-  if (!document.documentElement.clientWidth || !document.documentElement.clientHeight) return 'visible'
+  const root = documentProperty('documentElement')
+  if (!root.clientWidth || !root.clientHeight) return 'visible'
   return hitTarget(target, bounds) ? 'visible' : 'covered'
 }
 
@@ -58,11 +103,12 @@ function hitTarget(element: Element, bounds: DOMRect) {
   const right = Math.min(bounds.right, window.innerWidth)
   const top = Math.max(bounds.top, 0)
   const bottom = Math.min(bounds.bottom, window.innerHeight)
+  const elementFromPoint = documentMethod('elementFromPoint')
   return [0.5, 0.15, 0.85].some((fraction) => {
     const x = left + fraction * (right - left)
     const y = top + fraction * (bottom - top)
-    let hit = document.elementFromPoint(x, y)
-    for (let depth = 0; hit && depth <= 8; depth++) {
+    let hit = elementFromPoint(x, y)
+    for (let depth = 0; hit && depth <= MAX_SHADOW_DEPTH; depth++) {
       if (hit === element || Node.prototype.contains.call(element, hit)) return true
       const label = Element.prototype.closest.call(hit, 'label')
       if (label instanceof HTMLLabelElement && label.control === element) return true

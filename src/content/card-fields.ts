@@ -1,5 +1,5 @@
 import type { CardFieldKey } from '../protocol/native'
-import { isVisibleInput } from '../shared/dom'
+import { isVisibleInput, documentMethod } from '../shared/dom'
 import { declaresOneTimeCode, looksLikeOneTimeCode } from './code-hints'
 import { collectInputs, controlText, tokens } from './input-scan'
 
@@ -41,7 +41,8 @@ export function cardFieldsForInput(input: HTMLInputElement): CardFieldKey[] {
 function hasCardAround(input: HTMLInputElement): boolean {
   if (input.maxLength === SHORT_SECURITY_CODE_LENGTH) return true
   const scope: ParentNode = input.form ?? (input.getRootNode() as ParentNode)
-  const inputs = scope instanceof HTMLFormElement ? Element.prototype.querySelectorAll.call(scope, 'input') : scope.querySelectorAll('input')
+  const inputs = scope instanceof HTMLFormElement ? Element.prototype.querySelectorAll.call(scope, 'input')
+    : scope instanceof Document ? documentMethod('querySelectorAll', scope)('input') : scope.querySelectorAll('input')
   return Array.from(inputs as NodeListOf<HTMLInputElement>).some((other) => other !== input && isVisibleInput(other)
     && (cardFieldsForAutocomplete(other.autocomplete).includes('number') || CARD_NUMBER_HINT.test(inputHint(other))))
 }

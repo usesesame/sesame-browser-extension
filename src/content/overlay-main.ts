@@ -1,3 +1,4 @@
+import { documentMethod, documentProperty } from '../shared/dom'
 import './main'
 
 type OverlayApi = typeof globalThis & {
@@ -21,8 +22,8 @@ async function attach() {
   api.sesameDetachInlineButton = api.sesameAttachInlineButton?.()
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', () => { void attach() }, { once: true })
+if (documentProperty('readyState') === 'loading') {
+  documentMethod('addEventListener')('DOMContentLoaded', () => { void attach() }, { once: true })
 } else {
   void attach()
 }

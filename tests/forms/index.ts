@@ -1,3 +1,4 @@
+import { formIntent } from './form-intent'
 import { accountIntent } from './account-intent'
 import { accounts } from './accounts'
 import { adjacent } from './adjacent'
@@ -15,6 +16,7 @@ const twoLogins = `<header>${signIn}</header><main>${signIn}</main>`
 const mixed = signIn + signUp
 
 export const forms: FormCase[] = [
+  ...formIntent,
   emailFirst('email first with a hidden password', 'en', `
     <form class="sign-in-form"><h1>Welcome Back</h1>
       <input class="bz-input email-field" name="email-field" id="email-field" type="text" placeholder="Email" value="">

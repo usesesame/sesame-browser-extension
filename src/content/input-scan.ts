@@ -1,3 +1,5 @@
+import { documentMethod, focusedElement, MAX_SHADOW_DEPTH } from '../shared/dom'
+
 // Walks the light DOM and open shadow roots; closed shadow roots are unreachable by design.
 export interface InputScanOptions {
   visit?: (element: Element) => void
@@ -19,7 +21,7 @@ export interface FormControlScanResult extends InputScanResult {
 
 export type ScanRoot = Document | ShadowRoot | Element
 
-export const DEFAULT_MAX_SCAN_DEPTH = 8
+export const DEFAULT_MAX_SCAN_DEPTH = MAX_SHADOW_DEPTH
 export const DEFAULT_MAX_SCAN_NODES = 50_000
 
 interface PendingRoot {
@@ -61,8 +63,8 @@ function walkControls(
 
   for (let index = 0; index < pending.length; index++) {
     const current = pending[index]
-    const walkerDocument = current.root.ownerDocument ?? document
-    const walker = walkerDocument.createTreeWalker(current.root, NodeFilter.SHOW_ELEMENT)
+    const walkerDocument = current.root instanceof Document ? current.root : current.root.ownerDocument ?? document
+    const walker = documentMethod('createTreeWalker', walkerDocument)(current.root, NodeFilter.SHOW_ELEMENT)
     for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
       if (visited >= maxNodes) {
         return withControls
@@ -107,12 +109,7 @@ function scanLimit(value: number | undefined, fallback: number): number {
 }
 
 export function focusedControl(): FormControl | null {
-  let active = document.activeElement
-  for (let depth = 0; active && depth < DEFAULT_MAX_SCAN_DEPTH; depth++) {
-    const inner = active.shadowRoot?.activeElement
-    if (!inner) break
-    active = inner
-  }
+  const active = focusedElement()
   return active instanceof HTMLInputElement || active instanceof HTMLSelectElement || active instanceof HTMLTextAreaElement
     ? active : null
 }
@@ -122,9 +119,10 @@ export function tokens(value: string): string[] {
 }
 
 export function shortText(element: Element, errorId?: string): string {
-  const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
+  const walker = documentMethod('createTreeWalker')(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
   const root = errorId && element.getRootNode()
-  const error = errorId && (root instanceof Document || root instanceof ShadowRoot) ? root.getElementById(errorId) : null
+  const error = errorId && root instanceof Document ? documentMethod('getElementById', root)(errorId)
+    : errorId && root instanceof ShadowRoot ? root.getElementById(errorId) : null
   let result = ''
   for (let i = 0; i < 32 && result.length < 512; i++) {
     const node = walker.nextNode()

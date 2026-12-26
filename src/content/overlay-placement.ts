@@ -1,4 +1,4 @@
-import { isVisibleElement } from '../shared/dom'
+import { isVisibleElement, rootElements } from '../shared/dom'
 
 type Box = Pick<DOMRect, 'top' | 'left' | 'right' | 'bottom'>
 type Position = { left: number; top: number }
@@ -21,7 +21,7 @@ function nearbyControls(field: HTMLInputElement, area: Box): Box[] {
   const controls: Box[] = []
   let root = field.getRootNode()
   while (root instanceof ShadowRoot || root instanceof Document) {
-    for (const element of root.querySelectorAll(OBSTACLES)) {
+    for (const element of rootElements(root, OBSTACLES)) {
       if (element === field) continue
       for (const rect of element.getClientRects()) {
         if (!rect.width || !rect.height || rect.right <= area.left || rect.left >= area.right

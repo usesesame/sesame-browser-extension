@@ -1,4 +1,4 @@
-import { composedParentNode } from '../shared/dom'
+import { composedParentNode, documentMethod, documentProperty, rootElements } from '../shared/dom'
 
 declare global {
   interface IntersectionObserverInit {
@@ -63,7 +63,7 @@ function ownStylesApply(card: Element): boolean {
 }
 
 export function promptAttached(host: Element, card: Element): boolean {
-  return host.parentNode === document.documentElement && ownStylesApply(card)
+  return host.parentNode === documentProperty('documentElement') && ownStylesApply(card)
 }
 
 export function promptOnTop(host: Element, card: Element): boolean {
@@ -94,19 +94,20 @@ function opensAbovePage(element: Element): boolean {
 }
 
 function layerOpenInTree(root: Document | ShadowRoot, prompt: Element | null): boolean {
-  for (const candidate of root.querySelectorAll('[popover], dialog[open]')) {
+  for (const candidate of rootElements(root, '[popover], dialog[open]')) {
     if (candidate !== prompt && opensAbovePage(candidate)) return true
   }
-  for (const element of root.querySelectorAll('*')) {
+  for (const element of rootElements(root, '*')) {
     if (element.shadowRoot && layerOpenInTree(element.shadowRoot, prompt)) return true
   }
   return false
 }
 
 export function insidePageLayer(field: Element): boolean {
+  const fullscreen = documentProperty('fullscreenElement')
   let node: Node | null = field
   while (node) {
-    if (node instanceof Element && (node === document.fullscreenElement || opensAbovePage(node))) return true
+    if (node instanceof Element && (node === fullscreen || opensAbovePage(node))) return true
     node = composedParentNode(node)
   }
   return false
@@ -150,7 +151,7 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
     holdTimer = setTimeout(() => {
       holdTimer = undefined
       if (!lastVisible) return
-      if (document.visibilityState !== 'visible') return
+      if (documentProperty('visibilityState') !== 'visible') return
       if (pageLayerOpen()) return
       confirmed = true
       onChange()
@@ -214,7 +215,7 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
   }
 
   function pageLayerOpen(): boolean {
-    return Boolean(document.fullscreenElement) || layerOpenInTree(document, observed)
+    return Boolean(documentProperty('fullscreenElement')) || layerOpenInTree(document, observed)
   }
 
   function onLayerChange() {
@@ -226,7 +227,7 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
     return (
       supported &&
       confirmed &&
-      document.visibilityState === 'visible' &&
+      documentProperty('visibilityState') === 'visible' &&
       !pageLayerOpen()
     )
   }
@@ -253,15 +254,16 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
       supported = true
       observer.observe(card)
       mutationObserver = new MutationObserver(onMutations)
-      mutationObserver.observe(document.documentElement, {
+      mutationObserver.observe(documentProperty('documentElement'), {
         subtree: true,
         childList: true,
         attributes: true,
         attributeFilter: VISIBILITY_ATTRIBUTES,
       })
-      document.addEventListener('toggle', onLayerChange, true)
-      document.addEventListener('fullscreenchange', onLayerChange, true)
-      document.addEventListener('visibilitychange', onLayerChange, true)
+      const addDocumentListener = documentMethod('addEventListener')
+      addDocumentListener('toggle', onLayerChange, true)
+      addDocumentListener('fullscreenchange', onLayerChange, true)
+      addDocumentListener('visibilitychange', onLayerChange, true)
       onChange()
     },
     rearm() {
@@ -291,7 +293,7 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
       const pointY = bounds ? bounds.top + bounds.height / 2 : event.clientY
       let hit: Element | null = null
       try {
-        hit = document.elementFromPoint(pointX, pointY)
+        hit = documentMethod('elementFromPoint')(pointX, pointY)
       } catch {
         return false
       }
@@ -334,9 +336,10 @@ export function createReleaseGate(onChange: () => void): ReleaseGate {
       pressed = false
       lastVisible = false
       readingPending = false
-      document.removeEventListener('toggle', onLayerChange, true)
-      document.removeEventListener('fullscreenchange', onLayerChange, true)
-      document.removeEventListener('visibilitychange', onLayerChange, true)
+      const removeDocumentListener = documentMethod('removeEventListener')
+      removeDocumentListener('toggle', onLayerChange, true)
+      removeDocumentListener('fullscreenchange', onLayerChange, true)
+      removeDocumentListener('visibilitychange', onLayerChange, true)
     },
   }
 }

@@ -24,7 +24,7 @@ const words = {
   email: /e ?mail|correo|courriel|почт|邮箱|電郵|メール|이메일|البريد|ईमेल/,
   login: /(?<!\p{L})(?:log ?in|sign ?in|log ?on|sign ?on|logga in|logg inn|log ind|kirjaudu sisään|přihlášení|přihlásit se|prihlásenie|prihlásiť sa|bejelentkezés|belépés|autentificare|conectare|σύνδεση|είσοδος|вхід|pieteikties|pieslēgties|logi sisse|sisene|authenticate|authentication|session|welcome back|connexion|se connecter|iniciar sesi[oó]n|acceder|ingresar|entrar|iniciar sess[aã]o|accedi|anmelden|einloggen|inloggen|zaloguj|prisijungti|prisijungimas|giriş yap|masuk|đăng nhập)(?!\p{L})|войти|вход|увійти|登录|登入|ログイン|サインイン|로그인|تسجيل الدخول|लॉग इन|साइन इन/u,
   next: /\b(?:next|continue|suivant|continuer|siguiente|continuar|avanti|continua|weiter|volgende|dalej|toliau|tęsti|devam|lanjut|tiếp tục)\b|далее|продолжить|下一步|继续|次へ|続行|다음|متابعة|التالي|आगे/,
-  signup: /sign ?up|(?<!\p{L})(?:register|registration|registrieren|registrierung|registrarse|registro|registrati|registrazione|registruotis|registracija|zarejestruj|rejestracja|inscription|inscrire|inscris|cadastro|cadastrar|cadastre)(?:form)?(?!\p{L})|create (?:(?:a|an|your|my|our|new|free|personal|business|online) ){0,4}account|createaccount|join now|crée(?:r|z) (?:(?:un|votre|mon|nouveau) ){0,3}compte|crea(?:r)? (?:(?:una|tu|mi|nueva|la) ){0,3}cuenta|crear contraseña|criar (?:(?:uma|minha|sua|nova) ){0,3}conta|crea(?:re)? (?:(?:un|il|tuo|mio|nuovo) ){0,3}account|konto (?:erstellen|anlegen)|maak (?:een |je |uw |nieuw ){0,3}account|utwórz (?:swoje |nowe )?konto|создать (?:новый )?аккаунт|załóż konto|kayıt ol|daftar|đăng ký|регистра|(?<!已)注册|(?<!已)註冊|新規登録|アカウント作成|회원가입|إنشاء حساب|साइन अप/u,
+  signup: /sign ?up|registriert euch|regist(?:er(?!ed(?!\p{L}))|ration|rier(?!t(?:e[nrms]?)?(?!\p{L}))|ru(?!ot(?:as|a|i|os)(?!\p{L})))|inscri(?!t[aeo]?s?(?!\p{L}))|cadast(?!rad[oa]s?(?!\p{L}))|registrarse|registro|(?<!utenti )(?<!già )registrati|registrazione|registracija|zarejestruj|rejestracja|create (?:(?:a|an|your|my|our|new|free|personal|business|online) ){0,4}account|createaccount|join now|crée(?:r|z) (?:(?:un|votre|mon|nouveau) ){0,3}compte|crea(?:r)? (?:(?:una|tu|mi|nueva|la) ){0,3}cuenta|crear contraseña|criar (?:(?:uma|minha|sua|nova) ){0,3}conta|crea(?:re)? (?:(?:un|il|tuo|mio|nuovo) ){0,3}account|konto (?:erstellen|anlegen)|maak (?:een |je |uw |nieuw ){0,3}account|utwórz (?:swoje |nowe )?konto|создать (?:новый )?аккаунт|załóż konto|kayıt ol|daftar|đăng ký|регистра|(?<!已)注册|(?<!已)註冊|新規登録|アカウント作成|회원가입|إنشاء حساب|साइन अप/u,
   fresh: /(?:new|create|reset|set|choose|repeat|retype|change) ?(?:(?:your|a) ?)?(?:pass|pwd|pw)|(?:pass(?:word)?|pwd) ?(?:new|repeat|again)|nouveau mot de passe|nueva contraseña|nova senha|nuova password|neues passwort|nieuw wachtwoord|nowe hasło|naujas slaptažodis|yeni şifre|новый пароль|新密码|新密碼|新しいパスワード|새 비밀번호|كلمة مرور جديدة|नया पासवर्ड/,
   newField: /\bnew\b|\bnouveau\b|\bnueva\b|\bneues\b|\bneues? kennwort\b/,
   repeat: /confirm|repeat|retype|re ?enter|verify|wiederhol|bestätig|répét|repet|repite|pakarto|повтор|подтвер|确认|確認|再入力|확인|تأكيد/,
@@ -32,6 +32,7 @@ const words = {
   unrelated: /newsletter|subscri|mailing list|\bsearch\b|query|filter|coupon|promo|voucher|contact|comment|checkout|check out|payment|invite|invitation|refer(?:ral)?|friend|recipient|gift|backup|\brecover(?:y)?\b|emergency|secondary|parent|guardian|billing|shipping|forgot|reset|recherche|buscar|suche|abonn|подпис|поиск|搜索|検索|購読|بحث/,
   accountNumber: /\b(?:account|customer|member|client|workspace|tenant|company)(?: ?(?:id|number|no))?\b/,
   profile: /\b(?:(?:first|given|last|family|sur) ?name|date of birth|birth ?(?:day|date)|dob|bday|prénom|apellido|nachname|vorname|cognome|pavardė)\b/,
+  fullName: /(?<!\p{L})(?:(?:full|your|legal|vollständiger|ihr|dein) ?name|nombre completo|nom complet|nome completo|volledige naam|imię i nazwisko|vardas ir pavardė|полное имя|姓名|氏名|성명|الاسم الكامل|पूरा नाम)(?!\p{L})/u,
   terms: /\b(?:terms|tos|conditions|user agreement|nutzungsbedingungen|términos|condiciones|termos|sąlygos)\b/,
   accountLabel: /\b(?:contact|parent)\b/g,
   protectedField: /captcha|verification|security ?code|one ?time|\botp\b|\b(?:cvv|cvc|password|passcode|pwd|passwd)\b|card ?number/,
@@ -122,9 +123,12 @@ interface Group {
   controls: FormControl[]
   submit: string
   password?: HTMLInputElement
-  afterPassword: boolean
+  afterCount: number
+  unreadSubmits: number
+  submitRank: number
+  insideSignup: boolean
+  buttons: HTMLElement[]
   soleAction?: string
-  explicitSubmit: boolean
   loginAction: boolean
   loginSubmit: boolean
   otherAction: boolean
@@ -136,7 +140,7 @@ function groupFor(groups: Map<Owner, Group>, owner: Owner) {
   if (!group) {
     group = {
       owner, controls: [], heading: '', submit: '',
-      afterPassword: false, explicitSubmit: false,
+      afterCount: 0, unreadSubmits: 0, submitRank: 0, insideSignup: false, buttons: [],
       loginAction: false, loginSubmit: false, otherAction: false,
     }
     groups.set(owner, group)
@@ -176,32 +180,95 @@ function headingTargets(groups: Map<Owner, Group>) {
   return targets
 }
 
-function readAction(button: HTMLElement, group: Group) {
-  if (button.closest('a,[role="link"],[contenteditable]') || !isVisibleElement(button)) return
+function headingGroup(heading: HTMLElement, targets: Map<Node, Group | null>) {
+  const parent = composedParentNode(heading)
+  for (let node = parent; node; node = composedParentNode(node)) {
+    if (!targets.has(node)) continue
+    const group = targets.get(node)
+    if (!group || node === parent) return group
+    const position = heading.compareDocumentPosition(group.controls[0])
+    if (!(position & Node.DOCUMENT_POSITION_DISCONNECTED) && (position & Node.DOCUMENT_POSITION_FOLLOWING)) return group
+    break
+  }
+}
+
+const MAX_FORM_BUTTONS = 8
+const MAX_PAGE_BUTTONS = 64
+
+function isSubmit(button: HTMLElement) {
+  return (button instanceof HTMLButtonElement || button instanceof HTMLInputElement) && button.type === 'submit'
+}
+
+function readActions(
+  buttons: HTMLElement[], groups: Map<Owner, Group>, containerOf: (element: Element) => Owner,
+  passwordOffsets: Map<HTMLInputElement, number>, anchor?: HTMLInputElement | null,
+) {
+  const owners = new Map<Node, Owner>()
+  for (const [index, button] of buttons.entries()) {
+    const form = button instanceof HTMLButtonElement || button instanceof HTMLInputElement ? button.form : null
+    const parent = button.parentNode
+    let owner = form ?? (parent && owners.get(parent))
+    if (!owner) {
+      owner = containerOf(button)
+      if (parent) owners.set(parent, owner)
+    }
+    const group = groups.get(owner)
+    if (!group) continue
+    const after = group.password && index >= (passwordOffsets.get(group.password) ?? buttons.length)
+    if (after && isSubmit(button)) group.unreadSubmits++
+    if (after && group.afterCount < MAX_FORM_BUTTONS) {
+      group.buttons.splice(group.afterCount++, 0, button)
+      if (group.buttons.length > MAX_FORM_BUTTONS) group.buttons.pop()
+    } else if (group.buttons.length < MAX_FORM_BUTTONS) group.buttons.push(button)
+  }
+  const pending = Array.from(groups.values()).filter(group => group.buttons.length)
+  if (buttons.length > MAX_PAGE_BUTTONS) {
+    const focus = anchor ?? focusedControl()
+    const active = focus && groups.get(focus.form ?? containerOf(focus))
+    const priority = (group: Group) => group === active ? 2 : Number(Boolean(group.password))
+    pending.sort((a, b) => priority(b) - priority(a))
+  }
+  let count = 0
+  for (const group of pending) {
+    for (const [index, button] of group.buttons.entries()) {
+      if (++count > MAX_PAGE_BUTTONS) return
+      const after = index < group.afterCount
+      if (after && isSubmit(button)) group.unreadSubmits--
+      readAction(button, group, after)
+    }
+  }
+}
+
+function readAction(button: HTMLElement, group: Group, afterPassword: boolean) {
   const native = button instanceof HTMLButtonElement || button instanceof HTMLInputElement
-  if (native && button.hasAttribute('formaction') && button.form
-    && attribute(button, 'formaction') !== attribute(button.form, 'action')) return
   const text = button instanceof HTMLInputElement ? attribute(button, 'value') : shortText(button)
   const action = normalized(text + ' ' + attribute(button, 'aria-label'))
-  group.soleAction = group.soleAction === undefined ? action : ''
   const login = words.login.test(action)
+  const signup = words.signup.test(action)
+  const fresh = words.fresh.test(action)
+  const unrelated = words.unrelated.test(action)
+  if (!login && !signup && !fresh && !unrelated && !words.next.test(action)) return
+  if (button.closest('a,[role="link"],[contenteditable]')) return
+  if (native && button.hasAttribute('formaction') && button.form
+    && attribute(button, 'formaction') !== attribute(button.form, 'action')) return
+  if (!isVisibleElement(button)) return
+  group.soleAction = group.soleAction === undefined ? action : ''
   if (login) group.loginAction = true
-  if (words.signup.test(action) || words.unrelated.test(action) || words.fresh.test(action)) group.otherAction = true
-  if (!native || button.type !== 'submit') return
-  if (login && !words.signup.test(action)) group.loginSubmit = true
+  if (signup || unrelated || fresh) group.otherAction = true
+  if (!isSubmit(button)) return
+  if (login && !signup) group.loginSubmit = true
   const explicit = attribute(button, 'type').toLowerCase() === 'submit'
-  const position = group.password?.compareDocumentPosition(button) ?? 0
-  const after = !(position & Node.DOCUMENT_POSITION_DISCONNECTED) && Boolean(position & Node.DOCUMENT_POSITION_FOLLOWING)
-  if (group.submit && (group.afterPassword || (!after && (group.explicitSubmit || !explicit)))) return
-  group.afterPassword = after
+  const rank = afterPassword ? (signup || fresh ? 4 : login ? 3 : 2) : Number(explicit)
+  if (group.submit && group.submitRank >= rank) return
   group.submit = action
-  group.explicitSubmit = explicit
+  group.submitRank = rank
 }
 
 export function readPageForms(anchor?: HTMLInputElement | null) {
   const labels = new Map<Node, Map<string, HTMLLabelElement[]>>()
   const headings: HTMLElement[] = []
   const buttons: HTMLElement[] = []
+  const passwordOffsets = new Map<HTMLInputElement, number>()
   const scan = collectFormControls(document, {
     visit(element) {
       const name = element.localName
@@ -213,6 +280,7 @@ export function readPageForms(anchor?: HTMLInputElement | null) {
         if (bound.length < 4) bound.push(element)
         entries.set(element.htmlFor, bound)
       } else if ((name === 'button' && element instanceof HTMLButtonElement) || (name === 'input' && element instanceof HTMLInputElement)) {
+        if (element instanceof HTMLInputElement && element.type === 'password') passwordOffsets.set(element, buttons.length)
         if (element.type === 'submit' || element.type === 'button') buttons.push(element)
       } else if (!(element instanceof HTMLFormElement) && element.role === 'button' && element instanceof HTMLElement) {
         buttons.push(element)
@@ -239,6 +307,7 @@ export function readPageForms(anchor?: HTMLInputElement | null) {
   for (const control of scan.controls) {
     if (scope && control.form && control.form !== scope) continue
     if (control instanceof HTMLInputElement) {
+      if (control.type === 'button' || control.type === 'submit') continue
       const visibility = inputVisibility(control)
       if (visibility === 'hidden') continue
       if (visibility === 'covered') {
@@ -257,23 +326,19 @@ export function readPageForms(anchor?: HTMLInputElement | null) {
     group.controls.push(control)
     if (control instanceof HTMLInputElement && control.type === 'password') group.password = control
   }
-  for (const button of buttons) {
-    const form = button instanceof HTMLButtonElement || button instanceof HTMLInputElement ? button.form : null
-    const group = groups.get(form ?? enclosingForm(button) ?? containerOf(button))
-    if (group) readAction(button, group)
-  }
-  const targets = headings.length ? headingTargets(groups) : undefined
+  if (buttons.length && groups.size) readActions(buttons, groups, containerOf, passwordOffsets, anchor)
+  const targets = headings.length ? headingTargets(groups) : new Map<Node, Group | null>()
   for (const heading of headings) {
-    const owner = heading.closest('form') ?? containerOf(heading)
-    const group = groups.get(owner) ?? targets?.get(heading.parentNode ?? owner)
-    if (group && group.heading.length < 512 && isVisibleElement(heading)) group.heading += ' ' + shortText(heading)
+    const owner = enclosingForm(heading)
+    const group = owner ? groups.get(owner) : groups.get(containerOf(heading)) ?? headingGroup(heading, targets)
+    if (!group || group.heading.length >= 512 || !isVisibleElement(heading)) continue
+    const text = normalized(shortText(heading))
+    group.heading += ' ' + text
+    if (owner && words.signup.test(text) && !(words.login.test(text) && group.loginSubmit)) group.insideSignup = true
   }
   const knownInputs = new WeakSet(scan.inputs)
   for (const group of groups.values()) {
-    if (covered.size && !group.controls.some((field) => field.type === 'password' && !covered.has(field))) {
-      group.controls = group.controls.filter((field) => !covered.has(field) || !tokens(field.autocomplete).includes('new-password'))
-    }
-    const form = readGroup(group, knownInputs, hintFor)
+    const form = readGroup(group, knownInputs, hintFor, covered)
     if (covered.size) {
       form.covered = parts(form).some((field) => field && covered.has(field))
       if (!form.covered) form.controls = form.controls.filter((field) => !covered.has(field))
@@ -284,12 +349,18 @@ export function readPageForms(anchor?: HTMLInputElement | null) {
   return { forms, inputs, scan }
 }
 
+function repeatLabel(text: string) {
+  return /^(?:(?:once|enter it) )?again[.:!?]?$/.test(normalized(text).trim())
+}
+
 function passwordRole(input: HTMLInputElement, auto: string[], hint: string) {
   if (auto.some((token) => token.startsWith('cc-') || token === 'one-time-code')
     || looksLikeOneTimeCode(hint, auto.includes('current-password')) || words.cardCode.test(hint)) return 'other'
   if ((input.getAttribute('autocomplete')?.length ?? 0) > 512) return 'ambiguous'
   const fresh = auto.includes('new-password') || words.fresh.test(hint) || words.newField.test(hint)
     || words.signup.test(hint) || words.repeat.test(hint)
+    || (hint.includes('again') && (repeatLabel(labelText(input))
+      || ['aria-label', 'placeholder', 'title'].some(key => repeatLabel(attribute(input, key)))))
   const current = auto.includes('current-password') || words.current.test(hint)
   if (fresh && current) return 'ambiguous'
   if (fresh) return 'new'
@@ -324,18 +395,23 @@ function loginCompanion(control: FormControl, identifier: HTMLInputElement, hint
   return declared && identifierScore(control, hint, auto) <= 0 && !/\b(?:code|pin|address|postal|zip)\b/.test(hint)
 }
 
-function readGroup(group: Group, knownInputs: WeakSet<HTMLInputElement>, hintFor: HintFor): PageForm {
+function readGroup(
+  group: Group, knownInputs: WeakSet<HTMLInputElement>, hintFor: HintFor, covered: Set<FormControl>,
+): PageForm {
   const { owner, controls } = group
   const form: PageForm = { owner, controls, knownInputs, kind: 'none', newPasswords: [] }
   const passwords: HTMLInputElement[] = []
   const identifiers: { input: HTMLInputElement; score: number; index: number; email: boolean; repeat: boolean }[] = []
   const details = owner instanceof Element ? normalized(description(owner)) : ''
   const submit = group.submit || group.soleAction || ''
-  const heading = normalized(group.heading)
+  const heading = group.heading
   const context = details + ' ' + heading + ' ' + submit
   let currentCount = 0
   let freshCount = 0
+  const directLogin = words.login.test(details) || words.login.test(group.password ? submit : group.submit)
+  const loginHeading = words.login.test(heading)
   let profile = false
+  let hasName = false
   for (const [index, input] of controls.entries()) {
     if (!(input instanceof HTMLInputElement)) continue
     const hint = hintFor(input)
@@ -358,22 +434,35 @@ function readGroup(group: Group, knownInputs: WeakSet<HTMLInputElement>, hintFor
         profile = true
         continue
       }
+      if (group.password && input.type === 'text' && !declaredIdentifier(input) && (auto.includes('name')
+        || words.fullName.test(hint) || /^(?:name ?)+$/.test(hint.trim()))) {
+        hasName = true
+        if (controls.length === 2 && (directLogin || loginHeading || group.loginAction)
+          && identifierScore(input, hint.replace(/\bname\b/g, ''), auto.filter(token => token !== 'name')) >= 0) {
+          identifiers.push({ input, score: 0, index, email: false, repeat: false })
+        }
+        continue
+      }
       const score = identifierScore(input, hint, auto)
       if (score < 0) continue
       const email = input.type === 'email' || auto.includes('email') || words.email.test(hint)
       identifiers.push({ input, score, index, email, repeat: email && words.repeat.test(hint) })
     }
   }
-  const currentLogin = form.current && tokens(form.current.autocomplete).includes('current-password') && group.loginSubmit
-  const directLogin = words.login.test(details) || words.login.test(passwords.length ? submit : group.submit)
+  const markedCurrent = form.current && tokens(form.current.autocomplete).includes('current-password')
+  const currentLogin = markedCurrent && group.loginSubmit
+  if (hasName && identifiers.some(item => item.score >= 2)) profile = true
   const signupAction = words.signup.test(details) || words.fresh.test(submit) || (!currentLogin && words.signup.test(submit))
   const signupHeading = words.signup.test(heading)
   const unmarked = passwords.length === 1 && !freshCount && !currentCount
-  if (unmarked && profile && (directLogin || words.login.test(heading)) && !signupAction) {
+  const loginEvidence = directLogin || loginHeading || group.loginAction
+  const incomplete = group.unreadSubmits > 0 && !group.loginSubmit
+  if ((unmarked && !signupAction && (incomplete || (profile && loginEvidence)))
+    || (group.insideSignup && passwords.length === 1 && !markedCurrent && loginEvidence)) {
     form.conflict = true
     return form
   }
-  const sharedEntry = (!passwords.length || currentLogin) && words.login.test(heading)
+  const sharedEntry = (!passwords.length || currentLogin) && loginHeading
   const registration = signupAction || words.fresh.test(details) || words.fresh.test(heading) || (unmarked && profile)
     || (signupHeading && !sharedEntry && !directLogin)
   const login = passwords.length === 1 && !freshCount && !registration
@@ -384,7 +473,15 @@ function readGroup(group: Group, knownInputs: WeakSet<HTMLInputElement>, hintFor
   const position = controls.indexOf(passwords[0])
   const best = primary.reduce<typeof primary[number] | undefined>((top, item) =>
     !top || item.score > top.score || (item.score === top.score && item.index < position) ? item : top, undefined)
-  const signIn = directLogin || words.login.test(heading) || Boolean(group.loginAction && best && declaredIdentifier(best.input))
+  const signIn = directLogin || loginHeading || Boolean(group.loginAction && best && declaredIdentifier(best.input))
+  if (login && controls.length === 2 && covered.has(passwords[0]) && best && !covered.has(best.input) && best.score >= 2
+    && !loginEvidence && words.next.test(submit) && !words.unrelated.test(context)
+    && !profile && !signupHeading && !group.otherAction
+    && !tokens(best.input.autocomplete).some(token => token === 'home' || token === 'work')) {
+    form.kind = 'username'
+    form.username = best.input
+    return form
+  }
   if (!passwords.length) {
     if (profile || (!submit && group.otherAction && !group.loginAction)) return form
     const address = normalized(location.pathname?.slice(0, 512) ?? '')

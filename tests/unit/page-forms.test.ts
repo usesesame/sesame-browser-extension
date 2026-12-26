@@ -12,6 +12,8 @@ import { findSafeAnchor } from '../../src/content/overlay'
 import { fillPasswordChangeSurface } from '../../src/content/password-change'
 import { captureSignupSubmission, captureUpdateSubmission, fillGeneratedRegistration, inspectPasswordSurface } from '../../src/content/registration'
 
+document.head.appendChild(document.createElement('style')).textContent = '[hidden] { display: none }'
+
 const origin = location.origin
 const token = 'page-form-approval-token'
 const pair = '<form><input type="email"><input type="password"></form>'

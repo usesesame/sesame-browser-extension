@@ -1,4 +1,5 @@
 // Closed shadow root; never reads field values or submits.
+import { documentMethod, documentProperty } from '../shared/dom'
 import { clearLoginTarget, isFillFocus, isLoginTarget } from './field-writer'
 import { overlayPlacement } from './overlay-placement'
 import { OVERLAY_TOKENS } from './overlay-tokens'
@@ -36,7 +37,7 @@ const CONFIRMATION_MS = 2_800
 const BROWSER_PROPERTY = /^-?[a-z]+(?:-[a-z]+)*$/
 
 function resetsAgainstThePage(): string {
-  const properties = Array.from(getComputedStyle(document.documentElement))
+  const properties = Array.from(getComputedStyle(documentProperty('documentElement')))
     .filter((name) => BROWSER_PROPERTY.test(name))
   return `:host{${properties.map((name) => `${name}:initial !important`).join(';')}}`
 }
@@ -182,7 +183,7 @@ type OverlayGlobal = typeof globalThis & {
 }
 
 export function overlayHost(): HTMLDivElement | null {
-  return sharedHostId ? (document.getElementById(sharedHostId) as HTMLDivElement | null) : null
+  return sharedHostId ? (documentMethod('getElementById')(sharedHostId) as HTMLDivElement | null) : null
 }
 
 export function showFillStatus(result: unknown): boolean {
@@ -263,72 +264,73 @@ export function attachInlineButton(options: OverlayOptions): () => void {
   function ensureOverlay() {
     if (host) return
     const hostId = ensureHostId()
-    document.getElementById(hostId)?.remove()
-    host = document.createElement('div')
+    documentMethod('getElementById')(hostId)?.remove()
+    const createElement = documentMethod('createElement')
+    host = createElement('div')
     host.id = hostId
     const shadow = host.attachShadow({ mode: 'closed' })
     // Built from DOM nodes, never parsed from a string.
-    const style = document.createElement('style')
+    const style = createElement('style')
     style.textContent = `${resetsAgainstThePage()}${OVERLAY_CSS}`
-    place = document.createElement('style')
+    place = createElement('style')
     shadow.append(style, place)
 
-    const surface = document.createElement('div')
+    const surface = createElement('div')
     surface.className = 'card'
     card = surface
 
-    const mark = document.createElement('span')
+    const mark = createElement('span')
     mark.className = 'mark'
     mark.setAttribute('aria-hidden', 'true')
     const svgNamespace = 'http://www.w3.org/2000/svg'
-    const icon = document.createElementNS(svgNamespace, 'svg')
+    const icon = documentMethod('createElementNS')(svgNamespace, 'svg')
     icon.setAttribute('viewBox', '0 0 512 512')
-    const keyhole = document.createElementNS(svgNamespace, 'path')
+    const keyhole = documentMethod('createElementNS')(svgNamespace, 'path')
     keyhole.setAttribute('d', 'M256 119C302 119 339 156 339 202C339 233 322 260 296 274L327 367C330 378 323 387 312 387H200C189 387 182 378 185 367L216 274C190 260 173 233 173 202C173 156 210 119 256 119Z')
     keyhole.setAttribute('fill', 'currentColor')
     icon.append(keyhole)
     mark.append(icon)
 
-    const fill = document.createElement('button')
+    const fill = createElement('button')
     fill.className = 'fill'
     fill.type = 'button'
     fill.textContent = 'Fill with Sesame'
 
-    const identityFill = document.createElement('button')
+    const identityFill = createElement('button')
     identityFill.className = 'identity'
     identityFill.type = 'button'
     identityFill.hidden = true
     identityFill.textContent = 'Fill identity'
 
-    const cardFill = document.createElement('button')
+    const cardFill = createElement('button')
     cardFill.className = 'fill'
     cardFill.type = 'button'
     cardFill.hidden = true
     cardFill.textContent = 'Fill card'
 
-    const codeFill = document.createElement('button')
+    const codeFill = createElement('button')
     codeFill.className = 'code'
     codeFill.type = 'button'
     codeFill.hidden = true
     codeFill.textContent = 'Fill code'
 
-    const generate = document.createElement('select')
+    const generate = createElement('select')
     generate.className = 'choice'
     generate.hidden = true
     generate.setAttribute('aria-label', 'Password format')
     for (const [value, label] of REGISTRATION_CHOICES) {
-      const option = document.createElement('option')
+      const option = createElement('option')
       option.value = value
       option.textContent = label
       generate.append(option)
     }
     generate.value = choiceValue
 
-    const statusNode = document.createElement('span')
+    const statusNode = createElement('span')
     statusNode.className = 'status'
     statusNode.setAttribute('role', 'status')
 
-    const close = document.createElement('button')
+    const close = createElement('button')
     close.className = 'close'
     close.type = 'button'
     close.title = 'Dismiss'
@@ -369,7 +371,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     if (standing && standing !== host) return
     try {
       if (host.popover !== 'manual') host.popover = 'manual'
-      if (!promptAttached(host, card)) document.documentElement.append(host)
+      if (!promptAttached(host, card)) documentProperty('documentElement').append(host)
       host.showPopover()
     } catch {
       releaseGate.invalidate()
@@ -798,7 +800,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
 
   function onFocusOut() {
     setTimeout(() => {
-      if (!host || document.activeElement === host) return
+      if (!host || documentProperty('activeElement') === host) return
       const active = focusedInput()
       if (!active || !findSafeAnchor(active)) hideOverlay()
     }, 150)
@@ -860,12 +862,13 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     }
   }
 
-  observeRoot(document.documentElement)
-  document.addEventListener('focusin', onFocusIn, true)
-  document.addEventListener('input', onInput, true)
-  document.addEventListener('focusout', onFocusOut, true)
-  document.addEventListener('keydown', onKeyDown, true)
-  document.addEventListener('fullscreenchange', refreshFocusedField, true)
+  observeRoot(documentProperty('documentElement'))
+  const addDocumentListener = documentMethod('addEventListener')
+  addDocumentListener('focusin', onFocusIn, true)
+  addDocumentListener('input', onInput, true)
+  addDocumentListener('focusout', onFocusOut, true)
+  addDocumentListener('keydown', onKeyDown, true)
+  addDocumentListener('fullscreenchange', refreshFocusedField, true)
   window.addEventListener('resize', schedulePosition)
   window.addEventListener('scroll', schedulePosition, true)
   window.visualViewport?.addEventListener('resize', schedulePosition)
@@ -878,11 +881,12 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     sizeObserver?.disconnect()
     fieldObserver?.disconnect()
     pageObserver.disconnect()
-    document.removeEventListener('focusin', onFocusIn, true)
-    document.removeEventListener('input', onInput, true)
-    document.removeEventListener('focusout', onFocusOut, true)
-    document.removeEventListener('keydown', onKeyDown, true)
-    document.removeEventListener('fullscreenchange', refreshFocusedField, true)
+    const removeDocumentListener = documentMethod('removeEventListener')
+    removeDocumentListener('focusin', onFocusIn, true)
+    removeDocumentListener('input', onInput, true)
+    removeDocumentListener('focusout', onFocusOut, true)
+    removeDocumentListener('keydown', onKeyDown, true)
+    removeDocumentListener('fullscreenchange', refreshFocusedField, true)
     window.removeEventListener('resize', schedulePosition)
     window.removeEventListener('scroll', schedulePosition, true)
     window.visualViewport?.removeEventListener('resize', schedulePosition)
