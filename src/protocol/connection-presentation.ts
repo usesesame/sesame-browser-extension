@@ -6,7 +6,7 @@ export const CONNECTION_RESPONSE_TIMEOUT_MS = 9_000
 
 export const SANDBOXED_BROWSER_NOTE = 'On Linux, use a browser from your distribution or its vendor instead of Snap or Flatpak.'
 
-export type ConnectionAction = 'install' | 'update' | 'open-desktop' | 'reload' | 'retry' | 'none'
+export type ConnectionAction = 'install' | 'update' | 'open-desktop' | 'reload' | 'pair' | 'retry' | 'none'
 
 export type ConnectionStateName =
   | 'checking'
@@ -17,6 +17,7 @@ export type ConnectionStateName =
   | 'desktop-locked'
   | 'incompatible'
   | 'timeout'
+  | 'pairing'
   | 'failed'
   | 'ready'
 
@@ -49,11 +50,27 @@ export const READY_PRESENTATION: ConnectionPresentation = {
 
 const PRESENTATIONS: Record<string, ConnectionPresentation> = {
   'pairing-required': {
-    state: 'failed',
-    title: 'Unlock or pair Sesame',
-    message: 'Unlock your vault or pair in extension settings.',
-    action: 'retry',
-    actionLabel: 'Check again',
+    state: 'pairing',
+    title: "This browser isn't paired",
+    message: 'In desktop Settings, choose Browser, then Pair browser.',
+    action: 'pair',
+    actionLabel: 'Open pairing settings',
+    canRetry: true,
+  },
+  'pairing-unconfirmed': {
+    state: 'pairing',
+    title: 'Sesame could not confirm the pairing',
+    message: 'Check again or pair this browser again in settings.',
+    action: 'pair',
+    actionLabel: 'Open pairing settings',
+    canRetry: true,
+  },
+  'pairing-locked': {
+    state: 'desktop-locked',
+    title: 'Sesame is locked',
+    message: 'Unlock the desktop app to pair this browser.',
+    action: 'open-desktop',
+    actionLabel: 'Unlock Sesame',
     canRetry: true,
   },
   'host-not-found': {

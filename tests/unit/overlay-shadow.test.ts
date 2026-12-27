@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { attachInlineButton, overlayHost } from '../../src/content/overlay'
-import { captureShadow } from './overlay-fixtures'
+import { captureShadow, promptShown } from './overlay-fixtures'
 
 function layout(input: HTMLInputElement): void {
   input.getBoundingClientRect = () => ({
@@ -42,7 +42,7 @@ function baseOptions() {
 }
 
 beforeEach(() => {
-  vi.stubGlobal('getComputedStyle', () => ({ display: 'block', visibility: 'visible', opacity: '1' }))
+  vi.stubGlobal('getComputedStyle', () => ({ display: 'block', visibility: 'visible', opacity: '1', getPropertyValue: () => '' }))
   overlayHost()?.remove()
   document.body.innerHTML = ''
 })
@@ -82,9 +82,9 @@ describe('the inline control follows open shadow roots', () => {
       expect(mark?.getAttribute('aria-hidden')).toBe('true')
       expect(mark?.querySelectorAll('svg path')).toHaveLength(1)
       expect(mark?.querySelector('img, image, use, [href], [src]')).toBeNull()
-      expect(overlayHost()?.style.display).toBe('block')
+      expect(promptShown(overlayHost())).toBe(true)
       password.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }))
-      expect(overlayHost()?.style.display).toBe('none')
+      expect(promptShown(overlayHost())).toBe(false)
       expect(actions.onFillRequest).not.toHaveBeenCalled()
     } finally {
       detach()
@@ -115,10 +115,10 @@ describe('the inline control follows open shadow roots', () => {
 
     const detach = attachInlineButton(baseOptions())
     password.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }))
-    expect(overlayHost()?.style.display).toBe('block')
+    expect(promptShown(overlayHost())).toBe(true)
 
     password.disabled = true
-    await vi.waitFor(() => expect(overlayHost()?.style.display).toBe('none'))
+    await vi.waitFor(() => expect(promptShown(overlayHost())).toBe(false))
     detach()
   })
 })

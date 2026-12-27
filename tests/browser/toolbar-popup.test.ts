@@ -416,6 +416,29 @@ describe('toolbar popup lifecycle', () => {
     }
   }, 40000)
 
+  it('keeps every password format inside the window', async () => {
+    const page = await openFixture('/registration')
+    await installDeferredNativeHost()
+    await pairTestHost(worker)
+    const popup = await openToolbarPopup()
+    try {
+      await waitForPopupButton(popup, 'Create password')
+      await popup.evaluate(`document.querySelector('select').showPicker()`)
+      await expect.poll(() => popup.evaluate(`document.querySelector('select').matches(':open')`), { timeout: 5000 }).toBe(true)
+      await popup.evaluate(`(async () => {
+        const last = [...document.querySelectorAll('option')].at(-1)
+        last.scrollIntoView({ block: 'nearest' })
+        await Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined)))
+      })()`)
+      await expect.poll(() => popup.evaluate(`(() => {
+        const last = [...document.querySelectorAll('option')].at(-1).getBoundingClientRect()
+        return last.height > 20 && last.bottom <= innerHeight - 4 && document.scrollingElement.scrollTop === 0
+      })()`), { timeout: 5000 }).toBe(true)
+    } finally {
+      await finish(page, popup)
+    }
+  }, 40000)
+
   it.each([
     ['locked', 'Unlock and fill login'],
     ['offline', 'Open Sesame and fill login'],

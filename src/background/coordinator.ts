@@ -54,7 +54,7 @@ export interface Coordinator {
   fillCardActivePage(signal?: AbortSignal, expectedPage?: ExpectedPage): Promise<CardFillResult>
   inspectOneTimeCodeActivePage(): Promise<OneTimeCodePageCheckResult>
   fillOneTimeCodeActivePage(signal?: AbortSignal, expectedPage?: ExpectedPage): Promise<OneTimeCodeFillResult>
-  cancelActive(tabId?: number): void
+  cancelActive(tabId?: number, reason?: 'page-changed'): void
 }
 
 export interface IdentityPageCheckResult {
@@ -139,6 +139,8 @@ export type PageSurfacesResult =
     }
 
 const PAGE_CHECK_TIMEOUT_MS = 4_000
+const LOGIN_RECHECK_MS = 350
+const CHECK_FAILED = { ok: false, code: 'page-check-failed' } as const
 const PAGE_CHECK_FAILED = { state: 'unavailable', code: 'page-check-failed' } as const
 
 interface ActiveOperation {
@@ -214,56 +216,33 @@ export function createCoordinator(browser: Browser, lastFill?: LastFillTracker):
     },
 
     async inspectActivePage(): Promise<PageCheckResult> {
-      try {
+      return withCheckTimeout<PageCheckResult>(async () => {
         const [tab] = await browser.tabs.query({ active: true, currentWindow: true })
         const page = topLevelPage(tab)
         if (!page.ok) return { state: 'unavailable', code: page.code }
-        const inspected = await loginSurface().inspect({ browser, tabId: page.tabId, origin: page.origin })
-        if (!inspected.ok) return { state: 'unavailable', code: inspected.code }
-        return {
-          state: 'ready',
-          hasUsernameField: inspected.ready.hasUsernameField,
-          hasPasswordField: inspected.ready.hasPasswordField,
-        }
-      } catch {
-        return { state: 'unavailable', code: 'page-restricted' }
-      }
+        const inspected = await inspectLoginFrames({ ...page, browser, loading: tab.status === 'loading' })
+        return loginCheckResult(inspected)
+      }, PAGE_CHECK_TIMEOUT_MS, PAGE_CHECK_FAILED)
     },
 
     async inspectActivePageSurfaces({ cards, checkTimeoutMs = PAGE_CHECK_TIMEOUT_MS }): Promise<PageSurfacesResult> {
       const deadline = Date.now() + checkTimeoutMs
       const remainingMs = () => Math.max(0, deadline - Date.now())
-      let page: PageResolution
-      try {
-        const [tab] = await browser.tabs.query({ active: true, currentWindow: true })
-        page = topLevelPage(tab)
-      } catch {
-        return { state: 'restricted', code: 'page-restricted' }
-      }
+      const unchecked = { state: 'checked', purpose: null, login: PAGE_CHECK_FAILED, identity: PAGE_CHECK_FAILED, card: PAGE_CHECK_FAILED, oneTimeCode: PAGE_CHECK_FAILED } as const
+      const tabs = await withCheckTimeout(() => browser.tabs.query({ active: true, currentWindow: true }), remainingMs(), null)
+      if (!tabs) return unchecked
+      const page = topLevelPage(tabs[0])
       if (!page.ok) return { state: 'restricted', code: page.code }
-      const tabId = page.tabId
-      const bridge = await withCheckTimeout<'ready' | 'refused' | 'late'>(
-        () => installContentBridge(browser, tabId, true).then(() => 'ready', () => 'refused'),
-        remainingMs(),
-        'late',
-      )
-      if (bridge === 'refused') return { state: 'restricted', code: 'page-restricted' }
-      if (bridge === 'late') {
-        return { state: 'checked', purpose: null, login: PAGE_CHECK_FAILED, identity: PAGE_CHECK_FAILED, card: PAGE_CHECK_FAILED, oneTimeCode: PAGE_CHECK_FAILED }
-      }
-      const target: InspectTarget = { browser, tabId: page.tabId, origin: page.origin, bridgeReady: true }
+      const target = { ...page, browser, loading: tabs[0]?.status === 'loading', bridgeReady: true }
+      const bridge = await withCheckTimeout(() => installLoginBridge(target), remainingMs(), CHECK_FAILED)
+      if (!bridge.ok) return bridge.code === 'page-restricted' ? { state: 'restricted', code: bridge.code } : unchecked
       const check = <T>(run: () => Promise<T>, failed: T) => withCheckTimeout(run, remainingMs(), failed)
       const [purpose, login, identity, card, oneTimeCode] = await Promise.all([
         check(async () => {
           const [injection] = await injectBridgeInspection(browser, { tabId: target.tabId }, 'sesameInspectPasswordSurface')
           return injection?.result
         }, null as unknown),
-        check<PageCheckResult>(async () => {
-          const inspected = await loginSurface().inspect(target)
-          return inspected.ok
-            ? { state: 'ready', hasUsernameField: inspected.ready.hasUsernameField, hasPasswordField: inspected.ready.hasPasswordField }
-            : { state: 'unavailable', code: inspected.code }
-        }, PAGE_CHECK_FAILED),
+        check(() => inspectLoginFrames(target), CHECK_FAILED),
         check<IdentityPageCheckResult>(async () => {
           const inspected = await identitySurface().inspect(target)
           return inspected.ok ? { state: 'ready', fields: inspected.ready.fields } : { state: 'unavailable', code: inspected.code }
@@ -281,14 +260,19 @@ export function createCoordinator(browser: Browser, lastFill?: LastFillTracker):
           return inspected.ok ? { state: 'ready', kind: inspected.ready.kind } : { state: 'unavailable', code: inspected.code }
         }, PAGE_CHECK_FAILED),
       ])
-      return { state: 'checked', purpose, login, identity, card, oneTimeCode }
+      return {
+        state: 'checked',
+        purpose: login.ok && login.frameId !== 0 ? 'login' : purpose,
+        login: loginCheckResult(login),
+        identity, card, oneTimeCode,
+      }
     },
 
     async fillActivePage(externalSignal, expectedPage): Promise<FillContext> {
       return withFillGuard(activeOperations, externalSignal, {
         cancelled: () => update({ type: 'cancelled', code: 'cancelled' }),
-        busy: () => update({ type: 'failed', code: 'fill-in-progress' }),
-        restricted: (aborted) => update({ type: 'failed', code: aborted ? 'cancelled' : 'page-restricted' }),
+        busy: (): FillContext => ({ phase: { name: 'failed', code: 'fill-in-progress' } }),
+        failed: (aborted) => update({ type: 'failed', code: aborted ? 'cancelled' : 'fill-failed' }),
       }, (operation) => runFill(browser, { ...operation, expectedPage }, update, lastFill))
     },
 
@@ -296,7 +280,7 @@ export function createCoordinator(browser: Browser, lastFill?: LastFillTracker):
       return withFillGuard<ChangePasswordResult>(activeOperations, externalSignal, {
         cancelled: () => ({ ok: false, code: 'cancelled' }),
         busy: () => ({ ok: false, code: 'fill-in-progress' }),
-        restricted: (aborted) => ({ ok: false, code: aborted ? 'cancelled' : 'page-restricted' }),
+        failed: (aborted) => ({ ok: false, code: aborted ? 'cancelled' : 'fill-failed' }),
       }, async (operation) => {
         const change = passwordChangeSurface(style)
         const result = await runSurfaceFill(browser, operation, change.fill)
@@ -319,7 +303,7 @@ export function createCoordinator(browser: Browser, lastFill?: LastFillTracker):
       return withFillGuard<CreatePasswordResult>(activeOperations, externalSignal, {
         cancelled: () => ({ ok: false, code: 'cancelled' }),
         busy: () => ({ ok: false, code: 'fill-in-progress' }),
-        restricted: (aborted) => ({ ok: false, code: aborted ? 'cancelled' : 'page-restricted' }),
+        failed: (aborted) => ({ ok: false, code: aborted ? 'cancelled' : 'fill-failed' }),
       }, async (operation) => {
         const create = registrationSurface(style)
         const result = await runSurfaceFill(browser, { ...operation, expectedPage }, create.fill)
@@ -356,7 +340,7 @@ export function createCoordinator(browser: Browser, lastFill?: LastFillTracker):
       return withFillGuard(activeOperations, externalSignal, {
         cancelled: () => ({ ok: false, code: 'cancelled' }),
         busy: () => ({ ok: false, code: 'fill-in-progress' }),
-        restricted: (aborted) => ({ ok: false, code: aborted ? 'cancelled' : 'page-restricted' }),
+        failed: (aborted) => ({ ok: false, code: aborted ? 'cancelled' : 'fill-failed' }),
       }, (operation) => runIdentityFill(browser, { ...operation, expectedPage }))
     },
 
@@ -376,7 +360,7 @@ export function createCoordinator(browser: Browser, lastFill?: LastFillTracker):
       return withFillGuard(activeOperations, externalSignal, {
         cancelled: () => ({ ok: false, code: 'cancelled' }),
         busy: () => ({ ok: false, code: 'fill-in-progress' }),
-        restricted: (aborted) => ({ ok: false, code: aborted ? 'cancelled' : 'page-restricted' }),
+        failed: (aborted) => ({ ok: false, code: aborted ? 'cancelled' : 'fill-failed' }),
       }, (operation) => runCardFill(browser, { ...operation, expectedPage }))
     },
 
@@ -397,7 +381,7 @@ export function createCoordinator(browser: Browser, lastFill?: LastFillTracker):
       return withFillGuard<OneTimeCodeFillResult>(activeOperations, externalSignal, {
         cancelled: () => ({ ok: false, code: 'cancelled' }),
         busy: () => ({ ok: false, code: 'fill-in-progress' }),
-        restricted: (aborted) => ({ ok: false, code: aborted ? 'cancelled' : 'page-restricted' }),
+        failed: (aborted) => ({ ok: false, code: aborted ? 'cancelled' : 'fill-failed' }),
       }, async (operation) => {
         const result = await runSurfaceFill(browser, { ...operation, expectedPage }, oneTimeCodeSurface())
         return result.ok
@@ -406,9 +390,9 @@ export function createCoordinator(browser: Browser, lastFill?: LastFillTracker):
       })
     },
 
-    cancelActive(tabId) {
+    cancelActive(tabId, reason) {
       for (const operation of [...activeOperations]) {
-        if (tabId === undefined || operation.tabId === tabId) operation.controller.abort()
+        if (tabId === undefined || operation.tabId === tabId) operation.controller.abort(reason)
       }
     },
   }
@@ -422,7 +406,7 @@ async function withFillGuard<T>(
   outcomes: {
     cancelled: () => T
     busy: () => T
-    restricted: (aborted: boolean) => T
+    failed: (aborted: boolean) => T
   },
   run: (operation: FillOperation) => Promise<T>
 ): Promise<T> {
@@ -437,7 +421,7 @@ async function withFillGuard<T>(
   try {
     return await run({ signal: controller.signal, bindTab: (tabId) => { active.tabId = tabId } })
   } catch {
-    return outcomes.restricted(controller.signal.aborted)
+    return outcomes.failed(controller.signal.aborted)
   } finally {
     activeOperations.delete(active)
   }
@@ -452,14 +436,18 @@ interface SurfaceContext {
   token: string
 }
 
-type InspectTarget = Pick<SurfaceContext, 'browser' | 'tabId' | 'origin'> & { bridgeReady?: boolean }
+type InspectTarget = Pick<SurfaceContext, 'browser' | 'tabId' | 'origin'> & {
+  bridgeReady?: boolean
+  loading?: boolean
+  windowId?: number
+  signal?: AbortSignal
+}
 
 type Inspected<Ready> = { ok: true; ready: Ready } | { ok: false; code: string }
 
 interface FillSurface<Ready extends object, ApprovalInput, Approved, Outcome extends { ok: boolean }> {
   resolvePage: (tab?: PageTab) => PageResolution
   inspect: (ctx: InspectTarget) => Promise<Inspected<Ready>>
-  unfillableCode?: (ready: Ready) => string | undefined
   prepare: (ctx: SurfaceContext, ready: Ready) => Promise<{ ok: true; approvalInput: ApprovalInput } | { ok: false; code: string }>
   requestApproval: (
     browser: Browser,
@@ -497,7 +485,11 @@ async function runSurfaceFill<
   operation: FillOperation,
   surface: FillSurface<Ready, ApprovalInput, Approved, Outcome>
 ): Promise<{ ok: true; outcome: Extract<Outcome, { ok: true }>; approved: Approved } | { ok: false; code: string; lookalike?: string }> {
-  const [tab] = await browser.tabs.query({ active: true, currentWindow: true })
+  const deadline = Date.now() + PAGE_CHECK_TIMEOUT_MS
+  const remainingMs = () => Math.max(0, deadline - Date.now())
+  const tabs = await withCheckTimeout(() => browser.tabs.query({ active: true, currentWindow: true }), remainingMs(), null)
+  if (!tabs) return CHECK_FAILED
+  const [tab] = tabs
   const resolved = surface.resolvePage(tab)
   if (!resolved.ok) return { ok: false, code: resolved.code }
   const expected = operation.expectedPage
@@ -511,38 +503,44 @@ async function runSurfaceFill<
   surface.events?.inspectionStarted?.()
 
   try {
-    const inspected = await surface.inspect(ctx)
-    if (!inspected.ok) return { ok: false, code: inspected.code }
+    const inspected = await withCheckTimeout<Inspected<Ready>>(
+      () => surface.inspect({ ...ctx, windowId: resolved.windowId, loading: tab.status === 'loading', signal }),
+      remainingMs(), CHECK_FAILED,
+    )
+    if (signal.aborted) return interrupted(signal)
+    if (!inspected.ok) return inspected
     const ready = inspected.ready
-    const unfillable = surface.unfillableCode?.(ready)
-    if (unfillable) return { ok: false, code: unfillable }
 
-    const prep = await surface.prepare(ctx, ready)
+    const prep = await withCheckTimeout(() => surface.prepare(ctx, ready), remainingMs(), CHECK_FAILED)
+    if (signal.aborted) return interrupted(signal)
     if (!prep.ok) return prep
-    if (signal.aborted) return { ok: false, code: 'cancelled' }
 
     surface.events?.inspectionCompleted?.(ready, ctx.token)
 
     const approval = await surface.requestApproval(browser, ctx.origin, prep.approvalInput, signal)
+    if (signal.aborted) return interrupted(signal)
     if (!approval.ok) return approval
-    if (signal.aborted) return { ok: false, code: 'cancelled' }
 
     surface.events?.approvalReceived?.(approval.approved)
 
-    const [currentTab] = await browser.tabs.query({ active: true, currentWindow: true })
-    if (!isSameActivePage(resolved, currentTab)) return { ok: false, code: 'page-changed' }
+    const currentTabs = await withCheckTimeout(() => browser.tabs.query({ active: true, currentWindow: true }), PAGE_CHECK_TIMEOUT_MS, null)
+    if (signal.aborted) return interrupted(signal)
+    if (!currentTabs) return CHECK_FAILED
+    if (!isSameActivePage(resolved, currentTabs[0])) return { ok: false, code: 'page-changed' }
 
     const outcome = await surface.fill(ctx, approval.approved)
     return outcome.ok
       ? { ok: true, outcome: outcome as Extract<Outcome, { ok: true }>, approved: approval.approved }
       : { ok: false, code: (outcome as unknown as { code: string }).code }
   } catch {
-    return { ok: false, code: signal.aborted ? 'cancelled' : 'page-restricted' }
+    return signal.aborted ? interrupted(signal) : { ok: false, code: 'fill-failed' }
   } finally {
-    try {
-      await surface.cleanup(ctx)
-    } catch { /* noop */ }
+    await withCheckTimeout(() => surface.cleanup(ctx), PAGE_CHECK_TIMEOUT_MS, undefined)
   }
+}
+
+function interrupted(signal: AbortSignal) {
+  return { ok: false, code: signal.reason === 'page-changed' ? 'page-changed' : 'cancelled' } as const
 }
 
 type ReadyLoginInspection = Extract<PageInspection, { ok: true }>
@@ -561,6 +559,7 @@ export function selectSameOriginSurface<Ready extends { ok: true; surface: { ori
 ): { ok: true; frameId: number; ready: Ready } | { ok: false; code: string } {
   let top: { frameId: number; ready: Ready } | undefined
   let topFailure: string | undefined
+  let ambiguousLogin = false
   const sameOriginChildren: Array<{ frameId: number; ready: Ready }> = []
 
   for (const injection of injections) {
@@ -568,13 +567,15 @@ export function selectSameOriginSurface<Ready extends { ok: true; surface: { ori
     if (typeof frameId !== 'number' || !Number.isInteger(frameId) || frameId < 0) continue
     const normalized = normalize(injection.result)
     if (!normalized.ok) {
-      if (frameId === 0 && normalized.code !== 'no-fields') topFailure ??= normalized.code
+      if (normalize === normalizeInspection && normalized.code === 'multiple-matches') ambiguousLogin = true
+      else if (frameId === 0 && normalized.code !== 'no-fields') topFailure ??= normalized.code
       continue
     }
     if (normalized.surface.origin !== expectedOrigin) {
       if (frameId === 0) topFailure ??= 'origin-mismatch'
       continue
     }
+    if ('hasUsernameField' in normalized && !normalized.hasUsernameField && 'hasPasswordField' in normalized && !normalized.hasPasswordField) continue
     if (frameId === 0) top = { frameId, ready: normalized }
     else sameOriginChildren.push({ frameId, ready: normalized })
   }
@@ -583,46 +584,91 @@ export function selectSameOriginSurface<Ready extends { ok: true; surface: { ori
   if (top) return { ok: true, frameId: top.frameId, ready: top.ready }
   if (sameOriginChildren.length > 1) return { ok: false, code: 'multiple-matches' }
   const child = sameOriginChildren[0]
-  return child ? { ok: true, frameId: child.frameId, ready: child.ready } : { ok: false, code: 'no-fields' }
+  return child ? { ok: true, frameId: child.frameId, ready: child.ready } : { ok: false, code: ambiguousLogin ? 'multiple-matches' : 'no-fields' }
+}
+
+function loginCheckResult(inspection: Inspected<ReadyLoginInspection>): PageCheckResult {
+  if (inspection.ok) {
+    const { hasUsernameField, hasPasswordField } = inspection.ready
+    return { state: 'ready', hasUsernameField, hasPasswordField }
+  }
+  if (inspection.code === 'invalid-inspection' || inspection.code === 'page-changed') return PAGE_CHECK_FAILED
+  return { state: 'unavailable', code: inspection.code }
+}
+
+async function stillOnPage(target: InspectTarget): Promise<boolean> {
+  await new Promise(resolve => setTimeout(resolve, LOGIN_RECHECK_MS))
+  if (target.signal?.aborted) return false
+  const [tab] = await target.browser.tabs.query({ active: true, currentWindow: true })
+  return !target.signal?.aborted && isSameActivePage({ ...target, ok: true }, tab)
+}
+
+async function installLoginBridge(target: InspectTarget): Promise<{ ok: true } | { ok: false; code: string }> {
+  try {
+    await installContentBridge(target.browser, target.tabId, true)
+  } catch {
+    if (!target.loading) return { ok: false, code: 'page-restricted' } as const
+    if (!await stillOnPage(target)) return { ok: false, code: 'page-changed' } as const
+    await installContentBridge(target.browser, target.tabId, true)
+  }
+  return { ok: true } as const
+}
+
+async function inspectLoginFrames(target: InspectTarget) {
+  const { browser, tabId, origin } = target
+  if (!target.bridgeReady) {
+    const bridge = await installLoginBridge(target)
+    if (!bridge.ok) return bridge
+  }
+  const inspect = async () => {
+    const injections = await injectBridgeInspection(browser, { tabId, allFrames: true }, 'sesameInspectLoginSurface', origin)
+    if (!injections.length) return CHECK_FAILED
+    return selectSameOriginSurface(injections, origin, normalizeInspection)
+  }
+  const first = await inspect()
+  if (first.ok || first.code !== 'no-fields') return first
+  if (!await stillOnPage(target)) return { ok: false, code: 'page-changed' } as const
+  await installContentBridge(browser, tabId, true)
+  return inspect()
 }
 
 function loginSurface(
   update?: (event: Parameters<typeof transition>[1]) => FillContext
 ): FillSurface<ReadyLoginInspection, FillFields, { credential: Credential; matchKind: FillMatchKind }, FillOutcome> {
   let prepared = false
+  let credential: Credential | undefined
   let frameId = 0
   return {
     resolvePage: topLevelPage,
-    async inspect({ browser, tabId, origin, bridgeReady }) {
-      if (!bridgeReady) await installContentBridge(browser, tabId, true)
-      const injections = await injectBridgeInspection(browser, { tabId, allFrames: true }, 'sesameInspectLoginSurface')
-      const selected = selectSameOriginSurface(injections, origin, normalizeInspection)
+    async inspect(target) {
+      const selected = await inspectLoginFrames(target)
       if (!selected.ok) return selected
       frameId = selected.frameId
       return { ok: true, ready: selected.ready }
     },
-    unfillableCode: (inspection) => (!inspection.hasPasswordField && !inspection.hasUsernameField ? 'no-fields' : undefined),
     async prepare(ctx) {
       const [preparation] = await injectBridgeFill(ctx.browser, { tabId: ctx.tabId, frameIds: [frameId] }, 'sesameFillLoginSurface', ctx.origin, ctx.token, null, 'prepare')
       const prep = normalizeFillOutcome(preparation?.result)
       if (!prep.ok) return prep
       prepared = true
+      if (!prep.usernameFilled && !prep.passwordFilled) return { ok: false, code: 'no-fields' }
       const approvalInput: FillFields = prep.usernameFilled && !prep.passwordFilled ? 'username'
         : prep.passwordFilled && !prep.usernameFilled ? 'password' : 'both'
       return { ok: true, approvalInput }
     },
     async requestApproval(browser, origin, input, signal) {
       const fill = await requestFill(browser, origin, { signal, fields: input })
-      return fill.ok
-        ? { ok: true, approved: { credential: fill.credential, matchKind: fill.matchKind } }
-        : fill
+      if (!fill.ok) return fill
+      credential = fill.credential
+      return { ok: true, approved: { credential, matchKind: fill.matchKind } }
     },
     async fill(ctx, approved) {
       const [injection] = await injectBridgeFill(ctx.browser, { tabId: ctx.tabId, frameIds: [frameId] }, 'sesameFillLoginSurface', ctx.origin, ctx.token, approved.credential, 'fill')
-      redactCredential({ credential: approved.credential })
-      return normalizeFillOutcome(injection?.result)
+      const outcome = normalizeFillOutcome(injection?.result)
+      return outcome.ok && !outcome.usernameFilled && !outcome.passwordFilled ? { ok: false, code: 'no-fields' } : outcome
     },
     async cleanup(ctx) {
+      redactCredential({ credential })
       if (!prepared) return
       await injectBridgeFill(ctx.browser, { tabId: ctx.tabId, frameIds: [frameId] }, 'sesameFillLoginSurface', ctx.origin, ctx.token, null, 'clear')
     },
@@ -886,6 +932,7 @@ async function runIdentityFill(browser: Browser, operation: FillOperation): Prom
 }
 
 function withCheckTimeout<T>(run: () => Promise<T>, timeoutMs: number, failed: T): Promise<T> {
+  if (timeoutMs <= 0) return Promise.resolve(failed)
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(failed), timeoutMs)
     run().then(
@@ -933,8 +980,8 @@ export function normalizeCardInspection(raw: unknown, expectedOrigin: string, fr
   }
 }
 
-function injectBridgeInspection(browser: Browser, target: ScriptTarget, name: string) {
-  return browser.scripting.executeScript({ target, func: invokeBridgeInspection, args: [name] })
+function injectBridgeInspection(browser: Browser, target: ScriptTarget, name: string, ...args: string[]) {
+  return browser.scripting.executeScript({ target, func: invokeBridgeInspection, args: [name, ...args] })
 }
 
 function injectBridgeFill(browser: Browser, target: ScriptTarget, ...args: unknown[]) {
@@ -942,9 +989,17 @@ function injectBridgeFill(browser: Browser, target: ScriptTarget, ...args: unkno
 }
 
 function invokeBridgeInspection(...args: unknown[]): unknown {
-  const [name] = args
+  const [name, expectedOrigin] = args
+  if (expectedOrigin && location.origin !== expectedOrigin) {
+    return { ok: false, code: window === window.top ? 'invalid-inspection' : 'no-fields' }
+  }
   if (typeof name !== 'string') return { ok: false, code: 'content-bridge-unavailable' }
-  const inspect = (globalThis as Record<string, unknown>)[name]
+  const bridge = globalThis as Record<string, unknown>
+  const inspect = bridge[name]
+  if (expectedOrigin && window !== window.top && typeof bridge.sesameInspectPasswordSurface === 'function') {
+    const purpose = bridge.sesameInspectPasswordSurface()
+    if (purpose === 'registration' || purpose === 'password-change') return { ok: false, code: 'no-fields' }
+  }
   return typeof inspect === 'function' ? inspect() : { ok: false, code: 'content-bridge-unavailable' }
 }
 

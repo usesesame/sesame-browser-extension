@@ -1,10 +1,13 @@
+import { selectedForm } from './page-forms'
 import { captureSignupSubmission, captureUpdateSubmission } from './registration'
 
 export type SaveActionOutcome = { ok: true } | { ok: false; code: string }
 
 export async function saveCurrentLogin(): Promise<SaveActionOutcome> {
-  const registration = captureSignupSubmission()
-  const update = registration ? null : captureUpdateSubmission()
+  const form = selectedForm()
+  if (!form || form === 'multiple-matches') return { ok: false, code: 'no-password' }
+  const registration = captureSignupSubmission(form)
+  const update = registration ? null : captureUpdateSubmission(form)
   const capture = registration
     ? { kind: 'new' as const, origin: registration.origin, username: registration.username, password: registration.password }
     : update

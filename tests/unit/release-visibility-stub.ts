@@ -3,6 +3,20 @@ import { vi } from 'vitest'
 export interface StubVisibilityEntry {
   isVisible?: boolean
   isIntersecting: boolean
+  intersectionRatio?: number
+  height?: number
+}
+
+const PROMPT_HEIGHT = 44
+
+function completeEntry(entry: StubVisibilityEntry, target: Element | undefined): IntersectionObserverEntry {
+  if (target) Object.defineProperty(target, 'offsetHeight', { configurable: true, value: PROMPT_HEIGHT })
+  return {
+    intersectionRatio: entry.isIntersecting ? 1 : 0,
+    boundingClientRect: { height: entry.height ?? PROMPT_HEIGHT },
+    target,
+    ...entry,
+  } as unknown as IntersectionObserverEntry
 }
 
 export class StubVisibilityObserver {
@@ -44,11 +58,12 @@ export class StubVisibilityObserver {
   }
 
   queue(entry: StubVisibilityEntry) {
-    this.queued.push(entry as unknown as IntersectionObserverEntry)
+    this.queued.push(completeEntry(entry, this.observed[this.observed.length - 1]))
   }
 
   report(entry: StubVisibilityEntry) {
-    this.callback([entry as unknown as IntersectionObserverEntry], this as unknown as IntersectionObserver)
+    this.reading = entry
+    this.callback([completeEntry(entry, this.observed[this.observed.length - 1])], this as unknown as IntersectionObserver)
   }
 }
 
@@ -60,11 +75,20 @@ export function stubVisibilityObserver(): void {
   }
   documentPrototype.elementFromPoint = function elementFromPoint() {
     const observer = StubVisibilityObserver.instances[StubVisibilityObserver.instances.length - 1]
-    return observer?.observed[observer.observed.length - 1] ?? null
+    const card = observer?.observed[observer.observed.length - 1]
+    const root = card?.getRootNode()
+    return root instanceof ShadowRoot ? root.host : card ?? null
   }
 }
 
-export function trustedClick(element: Element, init: MouseEventInit = {}): void {
+export function trustedPress(element: Element): void {
+  const event = new Event('pointerdown', { bubbles: true, cancelable: true, composed: true })
+  Object.defineProperty(event, 'isTrusted', { value: true })
+  element.dispatchEvent(event)
+}
+
+export function trustedClick(element: Element, init: MouseEventInit = {}, pressedFirst = true): void {
+  if (pressedFirst && init.detail !== 0) trustedPress(element)
   const event = new MouseEvent('click', {
     bubbles: true,
     cancelable: true,

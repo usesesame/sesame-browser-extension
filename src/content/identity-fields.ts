@@ -1,9 +1,8 @@
 import type { IdentityFieldKey } from '../protocol/native'
-import { isVisibleElement, isVisibleInput } from '../shared/dom'
+import { readPageForms } from './page-forms'
 import { cardFieldsForInput } from './card-fields'
 import { declaresOneTimeCode, looksLikeOneTimeCode } from './code-hints'
-import { tokens } from './field-writer'
-import { collectFormControls, type FormControl } from './input-scan'
+import { controlText, focusedControl, tokens, type FormControl } from './input-scan'
 
 export type IdentityTargetPart = 'whole' | 'given' | 'family' | 'street'
 export type IdentityFormControl = FormControl
@@ -62,7 +61,6 @@ const FAMILY_NAME = /\b(?:last|family|sur) ?name\b|\blname\b/
 const NOT_A_PERSON_NAME = /\b(?:user|login|account|nick|screen|company|business|organization|organisation|product|file|domain|host|brand|card|card ?holder|cardholder|cc|first|last|middle|given|family|sur|additional|event|team|group|project|task|device|server|page|site|section|category|field|label|list) ?name\b/
 const NAME_ON_CARD = /\bname (?:on|of) (?:the )?card\b/
 const IDENTITY_INPUT_TYPES = new Set(['text', 'email', 'tel', 'url', 'number'])
-const MAX_FOCUS_DEPTH = 8
 
 export function identityFieldForInput(input: HTMLInputElement): IdentityFieldKey | undefined {
   return identityTargetForInput(input)?.key
@@ -119,16 +117,27 @@ export function clearIdentityFillAnchor(): void {
   }
 }
 
-export function identityTargetsInSurface(anchor?: Element | null): IdentitySurfaceScan {
-  const scan = collectFormControls(document)
-  if (scan.truncated) return { targets: [], truncated: true, root: null, anchor: null }
+function identityTargets(page: ReturnType<typeof readPageForms>, anchor?: Element | null) {
   const targets: IdentityTarget[] = []
-  for (const control of scan.controls) {
-    const target = identityTargetForVisibleControl(control)
-    if (target) targets.push(target)
+  for (const form of page.forms) {
+    if (form.conflict || form.covered || (form.kind !== 'none' && form.kind !== 'registration')) {
+      if (anchor && form.controls.some((control) => control === anchor)) return []
+      continue
+    }
+    for (const control of form.controls) {
+      const target = control instanceof HTMLInputElement ? identityTargetForInput(control)
+        : control instanceof HTMLSelectElement ? identityTargetForSelect(control)
+          : identityTargetForTextarea(control)
+      if (target) targets.push(target)
+    }
   }
+  return targets
+}
+
+export function identityTargetsInSurface(anchor?: Element | null, page = readPageForms()): IdentitySurfaceScan {
+  if (page.scan.truncated) return { targets: [], truncated: true, root: null, anchor: null }
   const resolvedAnchor = anchor === undefined ? recordedAnchor() ?? focusedControl() : anchor
-  const selection = targetsInSurface(targets, resolvedAnchor)
+  const selection = targetsInSurface(identityTargets(page, resolvedAnchor), resolvedAnchor)
   return {
     targets: selection.targets,
     truncated: false,
@@ -140,14 +149,9 @@ export function identityTargetsInSurface(anchor?: Element | null): IdentitySurfa
 export type IdentitySurfaceRoot = Element | Document | ShadowRoot
 
 export function identityTargetsWithin(root: IdentitySurfaceRoot): { targets: IdentityTarget[]; truncated: boolean } {
-  const scan = collectFormControls(document)
-  if (scan.truncated) return { targets: [], truncated: true }
-  const targets: IdentityTarget[] = []
-  for (const control of scan.controls) {
-    const target = identityTargetForVisibleControl(control)
-    if (target && insideSurface(target, root)) targets.push(target)
-  }
-  return { targets, truncated: false }
+  const page = readPageForms()
+  const targets = identityTargets(page).filter((target) => insideSurface(target, root))
+  return { targets, truncated: page.scan.truncated }
 }
 
 export function isSurfaceConnected(root: IdentitySurfaceRoot): boolean {
@@ -181,7 +185,7 @@ export function splitFullName(value: string): { given: string; family: string } 
 
 function identityTargetKindForAutocomplete(value: string): TargetKind | undefined {
   for (const token of tokens(value)) {
-    const kind = AUTOCOMPLETE_TO_TARGET[token]
+    const kind = Object.hasOwn(AUTOCOMPLETE_TO_TARGET, token) ? AUTOCOMPLETE_TO_TARGET[token] : undefined
     if (kind) return kind
   }
   return undefined
@@ -232,20 +236,6 @@ function identityTargetForTextarea(textarea: HTMLTextAreaElement): IdentityTarge
   return ADDRESS_LINE_1.test(hint) && !NOT_A_STREET_ADDRESS.test(hint)
     ? { element: textarea, key: 'addressLine1', part: 'street' }
     : undefined
-}
-
-function identityTargetForVisibleControl(control: IdentityFormControl): IdentityTarget | undefined {
-  if (control instanceof HTMLInputElement) {
-    return isVisibleInput(control, { excludePassword: true }) ? identityTargetForInput(control) : undefined
-  }
-  if (control instanceof HTMLSelectElement) {
-    return control.disabled || control.hidden || !isVisibleElement(control)
-      ? undefined
-      : identityTargetForSelect(control)
-  }
-  return control.disabled || control.hidden || control.readOnly || !isVisibleElement(control)
-    ? undefined
-    : identityTargetForTextarea(control)
 }
 
 interface SurfaceSelection {
@@ -315,36 +305,6 @@ function recordedAnchor(): Element | null {
   return anchor?.isConnected ? anchor : null
 }
 
-function focusedElement(): Element | null {
-  let active: Element | null = document.activeElement
-  for (let depth = 0; active && depth < MAX_FOCUS_DEPTH; depth += 1) {
-    const inner = active.shadowRoot?.activeElement
-    if (!inner) break
-    active = inner
-  }
-  return active
-}
-
-function focusedControl(): Element | null {
-  const active = focusedElement()
-  return active instanceof HTMLInputElement
-    || active instanceof HTMLSelectElement
-    || active instanceof HTMLTextAreaElement
-    ? active
-    : null
-}
-
 export function controlHint(control: IdentityFormControl): string {
-  return normalizedHint([
-    control.name,
-    control.id,
-    control.getAttribute('placeholder') ?? '',
-    control.getAttribute('aria-label') ?? '',
-    control.getAttribute('title') ?? '',
-    ...Array.from(control.labels ?? []).map((label) => label.textContent ?? ''),
-  ].join(' '))
-}
-
-function normalizedHint(value: string): string {
-  return value.replace(/[\s_-]+/g, ' ').toLowerCase()
+  return controlText(control).replace(/[\s_-]+/g, ' ').toLowerCase()
 }

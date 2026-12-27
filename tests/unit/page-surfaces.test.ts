@@ -210,3 +210,73 @@ describe('the popup page view', () => {
     })).toMatchObject({ identityFields: ['email'], cardFields: [], codeKind: null })
   })
 })
+
+describe('the first login check', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('lets a loading page finish before retrying a refused injection once', async () => {
+    vi.useFakeTimers()
+    const { browser, executeScript } = browserForPage({
+      inject: vi.fn().mockRejectedValueOnce(new Error('loading')).mockResolvedValue(undefined),
+    })
+    vi.mocked(browser.tabs.query).mockResolvedValue([{ id: 5, url: pageOrigin, status: 'loading' } as chrome.tabs.Tab])
+    const check = createCoordinator(browser).inspectActivePageSurfaces({ cards: false })
+    await vi.advanceTimersByTimeAsync(800)
+    expect(pageSurfaceView(await check).kind).toBe('login')
+    expect(fileInjections(executeScript)).toHaveLength(2)
+  })
+
+  it('recognises a late login only if the tab, window and origin still match', async () => {
+    vi.useFakeTimers()
+    for (const windowId of [1, 2]) {
+      const { browser, executeScript } = browserForPage({
+        replies: {
+          sesameInspectLoginSurface: vi.fn().mockResolvedValueOnce({ ok: false, code: 'no-fields' })
+            .mockResolvedValue(DEFAULT_REPLIES.sesameInspectLoginSurface),
+        },
+      })
+      const tab = { id: 5, url: pageOrigin, windowId: 1 } as chrome.tabs.Tab
+      vi.mocked(browser.tabs.query).mockResolvedValueOnce([tab]).mockResolvedValue([{ ...tab, windowId }])
+      const check = createCoordinator(browser).inspectActivePageSurfaces({ cards: false })
+      await vi.advanceTimersByTimeAsync(800)
+      expect(pageSurfaceView(await check).kind).toBe(windowId === 1 ? 'login' : 'unchecked')
+      expect(fileInjections(executeScript)).toHaveLength(windowId === 1 ? 2 : 1)
+    }
+  })
+
+  it('offers the unambiguous child login even if the top page has several forms', async () => {
+    const { browser, executeScript } = browserForPage({ replies: { sesameInspectPasswordSurface: 'ambiguous' } })
+    const run = executeScript.getMockImplementation()!
+    executeScript.mockImplementation(async details => {
+      if (!('files' in details) && details.args?.[0] === 'sesameInspectLoginSurface') return [
+        { frameId: 0, result: { ok: false, code: 'multiple-matches' } },
+        { frameId: 6, result: DEFAULT_REPLIES.sesameInspectLoginSurface },
+      ]
+      return run(details)
+    })
+    expect(pageSurfaceView(await createCoordinator(browser).inspectActivePageSurfaces({ cards: false })).kind).toBe('login')
+  })
+
+  it('offers the login again when the next inspection resolves the ambiguity', async () => {
+    const { browser } = browserForPage({
+      replies: {
+        sesameInspectLoginSurface: vi.fn().mockResolvedValueOnce({ ok: false, code: 'multiple-matches' })
+          .mockResolvedValue(DEFAULT_REPLIES.sesameInspectLoginSurface),
+      },
+    })
+    const coordinator = createCoordinator(browser)
+    expect(pageSurfaceView(await coordinator.inspectActivePageSurfaces({ cards: false })).kind).toBe('ambiguous')
+    expect(pageSurfaceView(await coordinator.inspectActivePageSurfaces({ cards: false })).kind).toBe('login')
+  })
+
+  it('includes the tab query in the check deadline', async () => {
+    vi.useFakeTimers()
+    const { browser, executeScript } = browserForPage()
+    vi.mocked(browser.tabs.query).mockReturnValue(new Promise(() => {}))
+    const finished = vi.fn()
+    void createCoordinator(browser).inspectActivePageSurfaces({ cards: false, checkTimeoutMs: 40 }).then(finished)
+    await vi.advanceTimersByTimeAsync(40)
+    expect(finished).toHaveBeenCalledWith(expect.objectContaining({ login: { state: 'unavailable', code: 'page-check-failed' } }))
+    expect(executeScript).not.toHaveBeenCalled()
+  })
+})

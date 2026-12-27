@@ -45,8 +45,9 @@ export function normalizeInspection(raw: unknown): PageInspection | { ok: false;
     return { ok: false, code: 'invalid-inspection' }
   }
   if (raw.ok !== true) {
-    return raw.ok === false && raw.code === 'no-fields' && hasExactKeys(raw, new Set(['ok', 'code']))
-      ? { ok: false, code: 'no-fields' }
+    return raw.ok === false && (raw.code === 'no-fields' || raw.code === 'multiple-matches')
+      && hasExactKeys(raw, new Set(['ok', 'code']))
+      ? { ok: false, code: raw.code }
       : { ok: false, code: 'invalid-inspection' }
   }
   if (!hasExactKeys(raw, new Set(['ok', 'surface', 'hasPasswordField', 'hasUsernameField']))) {
@@ -77,7 +78,7 @@ export function normalizeFillOutcome(raw: unknown): FillOutcome | { ok: false; c
   }
   if (raw.ok !== true) {
     const allowedFailures = new Set([
-      'field-write-failed', 'fill-failed', 'multiple-matches', 'no-fields',
+      'field-covered', 'field-write-failed', 'fill-failed', 'multiple-matches', 'no-fields',
       'origin-mismatch', 'signup-or-password-change', 'stale-document',
     ])
     return raw.ok === false

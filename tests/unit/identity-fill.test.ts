@@ -4,6 +4,8 @@ import { identityFieldsForAnchor, inspectIdentitySurface } from '../../src/conte
 import { recordIdentityFillAnchor } from '../../src/content/identity-fields'
 import { fillIdentitySurface } from '../../src/content/identity-writer'
 
+document.head.appendChild(document.createElement('style')).textContent = '[hidden] { display: none }'
+
 const origin = window.location.origin
 const otherOrigin = 'https://other.example.test'
 const token = 'identity-fill-token-1234'

@@ -3,9 +3,9 @@ import { normalizeFillOrigin } from '../protocol/native'
 import { isVisibleInput } from '../shared/dom'
 import { isRecord } from '../shared/values'
 import { cardFieldsForInput } from './card-fields'
-import { labelText } from './field-detector'
+import { hasOneTimeCodeHint } from './code-hints'
 import { setValue, type FillPhase } from './field-writer'
-import { collectInputs } from './input-scan'
+import { collectInputs, controlText } from './input-scan'
 
 export type OneTimeCodeKind = 'single' | 'split'
 
@@ -33,7 +33,6 @@ const PENDING_KEY = '__sesamePendingOneTimeCodeV1'
 const MIN_SPLIT_FIELDS = 3
 const MAX_SPLIT_FIELDS = 8
 const CODE_PATTERN = /^[0-9]{1,9}$/
-const ONE_TIME_HINT = /one[\s_-]?time|\botp\b|verification|verify|auth(?:entication)?[\s_-]?code|2fa|\bmfa\b|security[\s_-]?code/
 const SAFE_FILL_CODES = new Set([
   'field-write-failed', 'fill-failed', 'multiple-matches', 'no-fields', 'origin-mismatch', 'stale-document',
 ])
@@ -53,8 +52,9 @@ export function inspectOneTimeCodeSurface(): OneTimeCodeInspection {
   }
 }
 
-export function oneTimeCodeKindForField(field: HTMLInputElement): OneTimeCodeKind | null {
-  const target = resolveOneTimeCodeTarget()
+export function oneTimeCodeKindForField(field: HTMLInputElement, inputs?: HTMLInputElement[]): OneTimeCodeKind | null {
+  if (!isSplitDigitField(field) && !isOneTimeCodeField(field)) return null
+  const target = resolveOneTimeCodeTarget(inputs)
   if (!target.ok) return null
   if (target.kind === 'single') return target.field === field ? 'single' : null
   return target.fields.includes(field) ? 'split' : null
@@ -138,11 +138,13 @@ function writeOneTimeCode(
   return success('split', filledFields)
 }
 
-function resolveOneTimeCodeTarget(): OneTimeCodeTarget {
-  const scan = collectInputs(document)
-  if (scan.truncated) return { ok: false, code: 'no-fields' }
-  const inputs = scan.inputs
-    .filter((input) => isVisibleInput(input, { rejectAriaHiddenAncestor: true, minimumSize: 1 }))
+function resolveOneTimeCodeTarget(fields?: HTMLInputElement[]): OneTimeCodeTarget {
+  if (!fields) {
+    const scan = collectInputs(document)
+    if (scan.truncated) return { ok: false, code: 'no-fields' }
+    fields = scan.inputs
+  }
+  const inputs = fields.filter((input) => isVisibleInput(input))
   const groups = splitDigitGroups(inputs)
   const singles = inputs.filter((input) => !isSplitDigitField(input) && isOneTimeCodeField(input))
   if (singles.length === 1 && groups.length === 0) return { ok: true, kind: 'single', field: singles[0] }
@@ -174,24 +176,13 @@ function isOneTimeCodeField(input: HTMLInputElement): boolean {
   if (autocomplete.some((token) => token.startsWith('cc-'))) return false
   if (cardFieldsForInput(input).length > 0) return false
   if (!isNumericish(input)) return false
-  return ONE_TIME_HINT.test(oneTimeCodeHints(input))
+  return hasOneTimeCodeHint(controlText(input))
 }
 
 function isNumericish(input: HTMLInputElement): boolean {
   const type = input.type.toLowerCase()
   if (type === 'text' || type === 'tel' || type === 'number') return true
   return input.inputMode === 'numeric' || input.inputMode === 'decimal'
-}
-
-function oneTimeCodeHints(input: HTMLInputElement): string {
-  return [
-    input.name,
-    input.id,
-    input.placeholder,
-    input.getAttribute('aria-label') ?? '',
-    input.getAttribute('title') ?? '',
-    labelText(input),
-  ].join(' ').toLowerCase()
 }
 
 export function normalizeOneTimeCodeInspection(value: unknown): OneTimeCodeInspection {

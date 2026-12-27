@@ -281,3 +281,192 @@ function bridgeFillCalls(browser: Browser): ScriptFunctionInjection<unknown>[] {
     .map(([details]) => details as ScriptInjectionDetails<unknown>)
     .filter((details): details is ScriptFunctionInjection<unknown> => !('files' in details) && details.func.name === 'invokeBridgeFill')
 }
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(done => { resolve = done })
+  return { promise, resolve }
+}
+
+describe('login inspection and approval failures', () => {
+  const empty = { ok: false, code: 'no-fields' }
+  const ambiguous = { ok: false, code: 'multiple-matches' }
+
+  it('accepts only the two exact failure shapes from the login inspection', () => {
+    expect(normalizeInspection(ambiguous)).toEqual(ambiguous)
+    expect(normalizeInspection(empty)).toEqual(empty)
+    for (const raw of [{ ...ambiguous, extra: true }, { ...empty, extra: true }, { ok: false, code: 'approval-declined' }]) {
+      expect(normalizeInspection(raw)).toEqual({ ok: false, code: 'invalid-inspection' })
+    }
+  })
+
+  it.each([ambiguous, { ...readyLogin(pageOrigin), hasUsernameField: false, hasPasswordField: false }])(
+    'uses the only usable frame despite a top frame with %o', async result => {
+      const browser = browserForFramedLogin([
+        { frameId: 0, result },
+        { frameId: 1, result: readyLogin(otherOrigin) },
+        { frameId: 2, result: readyLogin(pageOrigin) },
+        { frameId: 3, result: empty },
+      ])
+      const coordinator = createCoordinator(browser)
+      expect((await coordinator.fillActivePage()).phase.name).toBe('complete')
+      expect(bridgeFillCalls(browser).map(call => call.target.frameIds)).toEqual([[2], [2], [2]])
+      expect(native.requestFill).toHaveBeenCalledOnce()
+    },
+  )
+
+  it.each([0, 3])('reports ambiguity in frame %i without asking for approval', async frameId => {
+    const browser = browserForFramedLogin([{ frameId, result: ambiguous }, { frameId: 4, result: empty }])
+    expect((await createCoordinator(browser).fillActivePage()).phase).toMatchObject({ code: 'multiple-matches' })
+    expect(native.requestFill).not.toHaveBeenCalled()
+  })
+
+  it('looks again for a late frame before asking for approval once', async () => {
+    vi.useFakeTimers()
+    try {
+      const frames = [{ frameId: 0, result: empty as unknown }]
+      const browser = browserForFramedLogin(frames)
+      const pending = createCoordinator(browser).fillActivePage()
+      await vi.advanceTimersByTimeAsync(50)
+      frames.push({ frameId: 8, result: readyLogin(pageOrigin) })
+      await vi.advanceTimersByTimeAsync(800)
+      expect((await pending).phase.name).toBe('complete')
+      expect(native.requestFill).toHaveBeenCalledOnce()
+      expect(bridgeFillCalls(browser).map(call => call.target.frameIds)).toEqual([[8], [8], [8]])
+    } finally { vi.useRealTimers() }
+  })
+
+  it('stops a timed out check before preparation even when the answer comes later', async () => {
+    vi.useFakeTimers()
+    try {
+      const browser = browserForLoginPage()
+      const late = deferred<never[]>()
+      vi.mocked(browser.scripting.executeScript).mockReturnValueOnce(late.promise)
+      const coordinator = createCoordinator(browser)
+      const done = vi.fn()
+      void coordinator.fillActivePage().then(done)
+      await vi.advanceTimersByTimeAsync(4000)
+      expect(done).toHaveBeenCalledWith({ phase: { name: 'failed', code: 'page-check-failed' } })
+      late.resolve([])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(native.requestFill).not.toHaveBeenCalled()
+      expect(bridgeFillCalls(browser)).toHaveLength(0)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('leaves the first approval intact while declining another click', async () => {
+    const browser = browserForLoginPage()
+    const coordinator = createCoordinator(browser)
+    const started = deferred<void>()
+    const release = deferred<void>()
+    native.requestFill.mockImplementationOnce(async () => {
+      started.resolve()
+      await release.promise
+      return { ok: false, code: 'approval-declined' }
+    })
+    const pending = coordinator.fillActivePage()
+    await started.promise
+    const waiting = coordinator.state()
+    expect((await coordinator.fillActivePage()).phase).toMatchObject({ code: 'fill-in-progress' })
+    expect(coordinator.state()).toBe(waiting)
+    release.resolve()
+    expect((await pending).phase).toMatchObject({ code: 'approval-declined' })
+    expect(native.requestFill).toHaveBeenCalledOnce()
+  })
+
+  it('checks for navigation during the last tab query before sending credentials', async () => {
+    const browser = browserForLoginPage()
+    const coordinator = createCoordinator(browser)
+    const tab = { id: 3, url: pageOrigin } as chrome.tabs.Tab
+    vi.mocked(browser.tabs.query).mockResolvedValueOnce([tab]).mockImplementationOnce(async () => {
+      coordinator.cancelActive(3, 'page-changed')
+      return [tab]
+    })
+    expect((await coordinator.fillActivePage()).phase).toMatchObject({ code: 'page-changed' })
+    expect(bridgeFillCalls(browser).map(call => call.args?.[4])).toEqual(['prepare', 'clear'])
+  })
+
+  it('reports a page change when navigation interrupts desktop approval', async () => {
+    const browser = browserForLoginPage()
+    const coordinator = createCoordinator(browser)
+    native.requestFill.mockImplementationOnce(async () => {
+      coordinator.cancelActive(3, 'page-changed')
+      return { ok: false, code: 'cancelled' }
+    })
+    expect((await coordinator.fillActivePage()).phase).toMatchObject({ code: 'page-changed' })
+    expect(bridgeFillCalls(browser).map(call => call.args?.[4])).toEqual(['prepare', 'clear'])
+  })
+
+  it('does not describe a failed desktop call as a browser restriction', async () => {
+    native.requestFill.mockRejectedValueOnce(new Error('interrupted'))
+    expect((await createCoordinator(browserForLoginPage()).fillActivePage()).phase).toMatchObject({ code: 'fill-failed' })
+  })
+
+  it.each(['prepare', 'fill'])('reports a covered field during %s', async phase => {
+    const browser = browserForLoginPage()
+    const execute = browser.scripting.executeScript
+    browser.scripting.executeScript = vi.fn(async (details: ScriptInjectionDetails<unknown>) => {
+      if (!('files' in details) && details.args?.[4] === phase) {
+        return [{ result: { ok: false, code: 'field-covered' } }]
+      }
+      return execute(details)
+    }) as Browser['scripting']['executeScript']
+    expect((await createCoordinator(browser).fillActivePage()).phase).toMatchObject({ code: 'field-covered' })
+    expect(native.requestFill).toHaveBeenCalledTimes(phase === 'prepare' ? 0 : 1)
+  })
+
+  it.each(['prepare', 'fill'])('does not count zero fields at %s as a successful login', async phase => {
+    const browser = browserForLoginPage()
+    const execute = browser.scripting.executeScript
+    browser.scripting.executeScript = vi.fn(async (details: ScriptInjectionDetails<unknown>) => {
+      if (!('files' in details) && details.args?.[4] === phase) {
+        return [{ result: { ok: true, usernameFilled: false, passwordFilled: false } }]
+      }
+      return execute(details)
+    }) as Browser['scripting']['executeScript']
+    expect((await createCoordinator(browser).fillActivePage()).phase).toMatchObject({ code: 'no-fields' })
+    expect(native.requestFill).toHaveBeenCalledTimes(phase === 'prepare' ? 0 : 1)
+  })
+})
+
+it('drops the issued credential if approval arrives during navigation', async () => {
+  const browser = browserForLoginPage()
+  const coordinator = createCoordinator(browser)
+  const credential = { username: 'mira', password: 'fictional' }
+  native.requestFill.mockImplementationOnce(async () => {
+    coordinator.cancelActive(3, 'page-changed')
+    return { ok: true, credential, matchKind: 'exact' }
+  })
+  expect((await coordinator.fillActivePage()).phase).toMatchObject({ code: 'page-changed' })
+  expect(credential).toEqual({ username: '', password: '' })
+  expect(bridgeFillCalls(browser).map(call => call.args?.[4])).toEqual(['prepare', 'clear'])
+})
+
+it('does not inspect a foreign frame even when its only reply would be ambiguity', async () => {
+  const browser = browserForLoginPage()
+  await createCoordinator(browser).inspectActivePage()
+  const inspection = vi.mocked(browser.scripting.executeScript).mock.calls[1][0]
+  if ('files' in inspection) throw new Error('Expected the login inspection')
+  const inspect = vi.fn().mockReturnValue({ ok: false, code: 'multiple-matches' })
+  vi.stubGlobal('sesameInspectLoginSurface', inspect)
+  vi.stubGlobal('window', { top: {} })
+  vi.stubGlobal('location', { origin: otherOrigin })
+  try {
+    expect(inspection.func(...inspection.args!)).toEqual({ ok: false, code: 'no-fields' })
+    expect(inspect).not.toHaveBeenCalled()
+  } finally { vi.unstubAllGlobals() }
+})
+
+it.each(['registration', 'password-change'])('does not count a child %s as a usable login', async purpose => {
+  const browser = browserForLoginPage()
+  await createCoordinator(browser).inspectActivePage()
+  const inspection = vi.mocked(browser.scripting.executeScript).mock.calls[1][0]
+  if ('files' in inspection) throw new Error('Expected the login inspection')
+  vi.stubGlobal('sesameInspectLoginSurface', () => readyLogin(pageOrigin))
+  vi.stubGlobal('sesameInspectPasswordSurface', () => purpose)
+  vi.stubGlobal('window', { top: {} })
+  vi.stubGlobal('location', { origin: pageOrigin })
+  try {
+    expect(inspection.func(...inspection.args!)).toEqual({ ok: false, code: 'no-fields' })
+  } finally { vi.unstubAllGlobals() }
+})

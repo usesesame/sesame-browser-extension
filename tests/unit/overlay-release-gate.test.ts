@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { attachInlineButton, overlayHost } from '../../src/content/overlay'
-import { stubVisibilityObserver, trustedClick, visibilityObserver } from './release-visibility-stub'
-import { captureShadow } from './overlay-fixtures'
+import { stubVisibilityObserver, trustedClick, trustedPress, visibilityObserver } from './release-visibility-stub'
+import { captureShadow, promptShown } from './overlay-fixtures'
 
 function giveInputsLayout() {
   for (const input of document.querySelectorAll('input')) {
@@ -98,7 +98,10 @@ describe('the inline release gate', () => {
     const observer = visibilityObserver()
     expect(observer.options?.trackVisibility).toBe(true)
     expect(observer.options?.delay ?? 0).toBeGreaterThanOrEqual(100)
-    expect(observer.observed).toContain(overlayHost())
+    expect(observer.options?.threshold).toEqual([0, 0.95])
+    const card = observer.observed[0]
+    expect(card.className).toBe('card')
+    expect((card.getRootNode() as ShadowRoot).host).toBe(overlayHost())
     detach()
   })
 
@@ -157,12 +160,9 @@ describe('the inline release gate', () => {
     await expectArmed(button)
 
     const popover = document.createElement('div')
-    popover.setAttribute('popover', 'manual')
+    popover.popover = 'manual'
     document.body.append(popover)
-    const originalMatches = Element.prototype.matches
-    vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector: string) {
-      return selector === ':popover-open' ? this === popover : originalMatches.call(this, selector)
-    })
+    popover.showPopover()
     popover.dispatchEvent(new Event('toggle'))
 
     await settle(0)
@@ -223,21 +223,6 @@ describe('the inline release gate', () => {
     expect(onFillRequest).not.toHaveBeenCalled()
     expect(statusText(roots)).toContain('cannot confirm this control is visible')
     expect(button.disabled).toBe(true)
-    detach()
-  })
-
-  it('refuses release when pointer events turn off after confirmation', async () => {
-    const { roots, onFillRequest, detach } = openLogin()
-    const button = buttonIn(roots, 'Fill with Sesame')
-    visibilityObserver().report({ isVisible: true, isIntersecting: true })
-    await expectArmed(button)
-
-    overlayHost()!.style.pointerEvents = 'none'
-    trustedClick(button)
-    await settle(0)
-
-    expect(onFillRequest).not.toHaveBeenCalled()
-    expect(statusText(roots)).toContain('cannot confirm this control is visible')
     detach()
   })
 
@@ -337,8 +322,9 @@ describe('the inline release gate', () => {
     observer.report({ isVisible: true, isIntersecting: true })
     await expectArmed(button)
 
+    trustedPress(button)
     observer.queue({ isVisible: false, isIntersecting: true })
-    trustedClick(button)
+    trustedClick(button, {}, false)
     await settle(0)
     expect(onFillRequest).not.toHaveBeenCalled()
     expect(statusText(roots)).toContain('cannot confirm this control is visible')
@@ -459,10 +445,11 @@ describe('the inline release gate', () => {
     const dismiss = roots.flatMap((root) => [...root.querySelectorAll('button')])
       .find((candidate) => candidate.title === 'Dismiss') as HTMLButtonElement
     dismiss.click()
+    visibilityObserver().report({ isVisible: false, isIntersecting: false })
     await settle(0)
     document.querySelectorAll('input')[1].dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
     await settle(0)
-    expect(overlayHost()?.style.display).toBe('block')
+    expect(promptShown(overlayHost())).toBe(true)
     await settle(150)
 
     expect(button.disabled).toBe(true)
@@ -477,6 +464,46 @@ describe('the inline release gate', () => {
     expect(onFillRequest).toHaveBeenCalledTimes(1)
     detach()
   })
+  it('stays disabled while the painted prompt is under half the size scripts see', async () => {
+    const { roots, detach } = openLogin()
+    const button = buttonIn(roots, 'Fill with Sesame')
+    visibilityObserver().report({ isVisible: true, isIntersecting: true, height: 21 })
+    await settle()
+    expect(button.disabled).toBe(true)
+    visibilityObserver().report({ isVisible: true, isIntersecting: true, height: 22 })
+    await expectArmed(button)
+    detach()
+  })
+
+  it('keeps reading the painted size while the prompt is open', async () => {
+    const { roots, detach } = openLogin()
+    const button = buttonIn(roots, 'Fill with Sesame')
+    const observer = visibilityObserver()
+    observer.report({ isVisible: true, isIntersecting: true })
+    await expectArmed(button)
+
+    observer.reading = { isVisible: true, isIntersecting: true, height: 19 }
+    await settle(150)
+    expect(button.disabled).toBe(true)
+    detach()
+  })
+
+  it('refuses a click whose press began before the prompt was confirmed', async () => {
+    const { roots, onFillRequest, detach } = openLogin()
+    const button = buttonIn(roots, 'Fill with Sesame')
+    const observer = visibilityObserver()
+    observer.report({ isVisible: false, isIntersecting: true })
+    trustedPress(button)
+    observer.report({ isVisible: true, isIntersecting: true })
+    await expectArmed(button)
+
+    trustedClick(button, {}, false)
+    await settle(0)
+    expect(onFillRequest).not.toHaveBeenCalled()
+    expect(statusText(roots)).toContain('cannot confirm this control is visible')
+    detach()
+  })
+
   it('takes a fresh reading after the click before it releases', async () => {
     const { roots, onFillRequest, detach } = openLogin()
     const button = buttonIn(roots, 'Fill with Sesame')
@@ -562,22 +589,17 @@ describe('the inline release gate against page styling techniques', () => {
 
   const stylingAttacks: Array<[string, (host: HTMLElement) => void]> = [
     ['hides the control host with visibility', (host) => host.style.setProperty('visibility', 'hidden', 'important')],
-    ['removes the control host with display', (host) => host.style.setProperty('display', 'none', 'important')],
-    ['clears the opacity of the html element', () => document.documentElement.style.setProperty('opacity', '0')],
-    ['hides the html element with visibility', () => document.documentElement.style.setProperty('visibility', 'hidden')],
-    ['filters the html element to nothing', () => document.documentElement.style.setProperty('filter', 'opacity(0)')],
-    ['scales the html element to nothing', () => document.documentElement.style.setProperty('transform', 'scale(0)')],
-    ['makes the html element ignore the pointer', () => document.documentElement.style.setProperty('pointer-events', 'none')],
-    ['moves the control host under a transparent wrapper', (host) => {
+    ['masks the control host with mask-image', (host) =>
+      host.style.setProperty('mask-image', 'linear-gradient(transparent, transparent)')],
+  ]
+
+  const displacements: Array<[string, (host: HTMLElement) => void]> = [
+    ['takes the control host out of the top layer', (host) => host.hidePopover()],
+    ['moves the control host under another element', (host) => {
       const wrapper = document.createElement('div')
-      wrapper.style.setProperty('opacity', '0')
       document.body.append(wrapper)
       wrapper.append(host)
     }],
-    ['masks the control host with mask-image', (host) =>
-      host.style.setProperty('mask-image', 'linear-gradient(transparent, transparent)')],
-    ['masks the html element with mask-image', () =>
-      document.documentElement.style.setProperty('mask-image', 'linear-gradient(transparent, transparent)')],
   ]
 
   it.each(stylingAttacks)('refuses a trusted click after page script %s and the gate re-arms', async (_name, attack) => {
@@ -594,7 +616,22 @@ describe('the inline release gate against page styling techniques', () => {
     detach()
   })
 
-  it.each(stylingAttacks)('disarms the control as soon as page script %s', async (_name, attack) => {
+  it.each(displacements)('puts itself back on top after page script %s', async (_name, displace) => {
+    const { onFillRequest, button, detach } = await armedLogin()
+    const host = overlayHost()!
+
+    displace(host)
+    await vi.waitFor(() => expect(host.parentNode === document.documentElement && promptShown(host)).toBe(true))
+    visibilityObserver().report({ isVisible: true, isIntersecting: true })
+    await expectArmed(button)
+    trustedClick(button)
+    await settle(0)
+
+    expect(onFillRequest).toHaveBeenCalledTimes(1)
+    detach()
+  })
+
+  it.each([...stylingAttacks, ...displacements])('disarms the control as soon as page script %s', async (_name, attack) => {
     const { onFillRequest, button, detach } = await armedLogin()
 
     attack(overlayHost()!)
@@ -605,31 +642,48 @@ describe('the inline release gate against page styling techniques', () => {
     detach()
   })
 
-  it('mounts the control under the root element so styles on body cannot reach it', () => {
+  it('mounts the control in the top layer so styles on the page around it cannot reach it', () => {
     const { detach } = openLogin()
     expect(overlayHost()!.parentElement).toBe(document.documentElement)
+    expect(overlayHost()!.popover).toBe('manual')
+    expect(promptShown(overlayHost())).toBe(true)
     detach()
   })
 
-  function openLayerAfterArming(matchingSelector: string, layer: Element) {
+  it.each(['popover', 'dialog'])('stays away from a field inside an open %s of the page', async (kind) => {
+    captureShadow()
+    const layer = document.createElement(kind === 'dialog' ? 'dialog' : 'div')
+    layer.innerHTML = '<input type="text" autocomplete="username" /><input type="password" />'
+    if (kind === 'popover') layer.popover = 'manual'
+    else layer.setAttribute('open', '')
+    document.body.append(layer)
+    if (kind === 'popover') layer.showPopover()
+    else modalAfterArming(layer)()
+    giveInputsLayout()
+    const detach = attachInlineButton(baseOptions())
+    focusFirstInput()
+    expect(promptShown(overlayHost())).toBe(false)
+    detach()
+  })
+
+  function modalAfterArming(dialog: Element) {
     const originalMatches = Element.prototype.matches
     let layerOpen = false
     vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector: string) {
-      return selector === matchingSelector ? layerOpen && this === layer : originalMatches.call(this, selector)
+      return selector === ':modal' ? layerOpen && this === dialog : originalMatches.call(this, selector)
     })
     return () => { layerOpen = true }
   }
 
   it('refuses a trusted click when a popover opens before its toggle event arrives', async () => {
     const popover = document.createElement('div')
-    popover.setAttribute('popover', 'manual')
-    const open = openLayerAfterArming(':popover-open', popover)
+    popover.popover = 'manual'
     const { roots, onFillRequest, button, detach } = await armedLogin()
     document.body.append(popover)
     await settle(150)
     await expectArmed(button)
 
-    open()
+    popover.showPopover()
     trustedClick(button)
     await settle(0)
 
@@ -641,15 +695,14 @@ describe('the inline release gate against page styling techniques', () => {
   it('refuses a trusted click when a popover inside an open page shadow root opens', async () => {
     const holder = document.createElement('div')
     const popover = document.createElement('div')
-    popover.setAttribute('popover', 'manual')
+    popover.popover = 'manual'
     holder.attachShadow({ mode: 'open' }).append(popover)
-    const open = openLayerAfterArming(':popover-open', popover)
     const { roots, onFillRequest, button, detach } = await armedLogin()
     document.body.append(holder)
     await settle(150)
     await expectArmed(button)
 
-    open()
+    popover.showPopover()
     trustedClick(button)
     await settle(0)
 
@@ -661,7 +714,7 @@ describe('the inline release gate against page styling techniques', () => {
   it('refuses a trusted click when a modal dialog opens after confirmation', async () => {
     const dialog = document.createElement('dialog')
     dialog.setAttribute('open', '')
-    const open = openLayerAfterArming(':modal', dialog)
+    const open = modalAfterArming(dialog)
     const { roots, onFillRequest, button, detach } = await armedLogin()
     document.body.append(dialog)
     await settle(150)

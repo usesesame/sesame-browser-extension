@@ -1,6 +1,7 @@
 import type { PasswordSurfaceKind } from '../content/registration'
 import type { OneTimeCodeKind } from '../content/one-time-code'
 import { isRecord } from '../shared/values'
+import { CARD_FRAMES_NOTE } from './feedback-tone'
 
 export type PageKind =
   | 'checking'
@@ -86,7 +87,7 @@ function readyFields(check: unknown): string[] {
 
 function cardFeedback(card: unknown): string {
   if (!isRecord(card)) return ''
-  if (card.state === 'ready' && card.embedded === true) return 'Card fields are in Stripe payment frames. Approval stays bound to this page.'
+  if (card.state === 'ready' && card.embedded === true) return CARD_FRAMES_NOTE
   if (card.code === 'insecure-page') return 'Cards are never filled on HTTP pages.'
   if (card.code === 'untrusted-frame') return 'Cards are filled only on this page or in Stripe payment frames.'
   return ''

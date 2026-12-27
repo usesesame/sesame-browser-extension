@@ -20,11 +20,12 @@ export interface LastFillTracker {
   clear(tabId: number): void
 }
 
-export function createLastFillTracker(now: () => number = Date.now): LastFillTracker {
+export function createLastFillTracker(now: () => number = Date.now, onSuccess?: (tabId: number) => void): LastFillTracker {
   const records = new Map<number, LastFillRecord>()
   return {
     record(tabId, summary) {
       if (!Number.isInteger(tabId)) return
+      onSuccess?.(tabId)
       records.set(tabId, {
         state: 'filled',
         usernameFilled: summary.usernameFilled,

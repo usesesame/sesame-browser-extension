@@ -1,24 +1,93 @@
-:root {
-  --helper-bg: #f0f1ec;
-  --helper-panel: #fffefb;
-  --helper-heading: #203d30;
-  --helper-field: #eeefea;
-  --helper-action: #f6cb5d;
-  --helper-action-text: #203d30;
+* { box-sizing: border-box; scrollbar-width: thin; }
+[hidden] { display: none !important; }
+
+html { background: var(--frame); scrollbar-color: var(--scrollbar) transparent; }
+
+body {
+  margin: 0;
+  color: var(--text);
+  background: var(--frame);
+  font: var(--weight-regular) var(--type-3)/1.45 var(--font-ui);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --helper-bg: #101813;
-    --helper-panel: #1e2922;
-    --helper-heading: #eef3e8;
-    --helper-field: #303d34;
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0; padding: 0; font-size: inherit; font-weight: inherit; }
+p { text-wrap: pretty; }
+ul, ol { list-style: none; }
+button, summary, select { font: inherit; }
+a { color: var(--accent-link); }
+
+:is(button, summary, a, select):focus-visible { outline: .125rem solid var(--focus-ring); outline-offset: .125rem; }
+.on-frame { --focus-ring: var(--gold); }
+
+.title {
+  font-family: var(--font-display);
+  font-variation-settings: var(--font-display-settings);
+  font-weight: var(--weight-regular);
+  letter-spacing: -.012em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.sheet { border-radius: 1.125rem; background: var(--sheet); box-shadow: var(--shadow-sheet); }
+.panel { border-radius: 1.25rem; background: var(--surface); box-shadow: var(--shadow-card); }
+
+.btn {
+  display: inline-flex;
+  min-height: 2.375rem;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-key);
+  padding: 0 var(--space-4) 1px;
+  color: var(--text);
+  background-color: var(--soft);
+  font: var(--weight-bold) var(--type-3)/1.2 var(--font-ui);
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--t-fast) ease, color var(--t-fast) ease, transform var(--t-mid) var(--ease-out);
+}
+.btn:hover { background-color: var(--soft-hover); }
+.btn:active { background-color: var(--soft-press); transform: scale(.98); transition-duration: var(--t-press); }
+.btn.primary { color: var(--gold-ink); background-color: var(--gold); }
+.btn.primary:hover { background-color: var(--gold-hover); }
+.btn.primary:active { background-color: var(--gold-press); }
+.btn.small { min-height: var(--control-sm); border-radius: var(--radius-md); padding-inline: var(--space-3); }
+.btn.quiet { padding-inline: var(--space-3); color: var(--text-2); background-color: transparent; }
+.btn.quiet:hover { color: var(--text); background-color: var(--control-hover); }
+.btn.quiet:active { background-color: var(--control-active); }
+.btn:is(:disabled, :disabled:hover, :disabled:active) { color: var(--off-ink); background-color: var(--off); transform: none; cursor: not-allowed; }
+.btn.busy:is(:disabled, :disabled:hover, :disabled:active) { color: var(--text-2); background-color: var(--soft); cursor: progress; }
+
+.spinner {
+  width: .875rem;
+  height: .875rem;
+  flex: none;
+  border: .125rem solid color-mix(in srgb, currentColor 26%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: spin .8s linear infinite;
+}
+
+.tick path { stroke-dasharray: 1; stroke-dashoffset: 0; animation: draw .42s var(--glide) .1s backwards; }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes draw { from { stroke-dashoffset: 1; } }
+@keyframes appear { from { opacity: 0; } }
+@keyframes sheet-in { from { transform: translateY(1.5rem); } }
+@keyframes glide-in { from { opacity: .3; transform: translateY(var(--from, 1rem)); } 20% { opacity: 1; } }
+@keyframes breathe { 50% { opacity: .45; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
   }
-}
-
-:root[data-theme="dark"] {
-  --helper-bg: #101813;
-  --helper-panel: #1e2922;
-  --helper-heading: #eef3e8;
-  --helper-field: #303d34;
 }

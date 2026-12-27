@@ -1,7 +1,6 @@
 import type { FillContext } from './fill-state'
 import type { FillMatchKind } from '../protocol/native'
-
-export type ResultSurface = 'login' | 'totp' | 'change' | 'create'
+import type { ResultSurface } from '../shared/fill-messages'
 
 export type PublicFillResult =
   | { state: 'filled'; usernameFilled: boolean; passwordFilled: boolean; matchKind: FillMatchKind }

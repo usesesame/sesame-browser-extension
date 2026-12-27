@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { MISSED_RESULT_BADGE, MISSED_RESULT_TITLE, createMissedResultNotice, type ToolbarAction } from '../../src/background/missed-result'
+import { createLastFillTracker } from '../../src/background/last-fill'
 import type { PublicFillResult } from '../../src/background/fill-result'
 
 const lookalike: PublicFillResult = { state: 'unavailable', code: 'lookalike-domain', lookalike: 'examp1e.test' }
@@ -81,4 +82,56 @@ describe('a fill result the page could not show', () => {
     await expect(notice.hold(7, lookalike)).resolves.toBe(false)
     await expect(notice.take(7)).resolves.toEqual(lookalike)
   })
+})
+
+it('shows only shared instructions on the toolbar and recovers them once after a restart', async () => {
+  let text = ''
+  let title = ''
+  const action = {
+    ...fakeAction(),
+    setBadgeText: async (details: { text: string }) => { text = details.text },
+    setTitle: async (details: { title: string }) => { title = details.title },
+    getBadgeText: async () => text,
+    getTitle: async () => title,
+  }
+  await createMissedResultNotice(action, 'Sesame').hold(7, { state: 'unavailable', code: 'multiple-matches' })
+  expect(title).toBe('Click the login field, then try again.')
+  const replacement = createMissedResultNotice(action, 'Sesame')
+  expect(await replacement.take(7)).toEqual({ state: 'unavailable', code: 'multiple-matches' })
+  expect(await replacement.take(7)).toBeUndefined()
+})
+
+it('does not repeat arbitrary toolbar text or keep a stale badge after navigation', async () => {
+  const action = { ...fakeAction(), getBadgeText: async () => '!', getTitle: async () => 'mira@harbour.example' }
+  const notice = createMissedResultNotice(action, 'Sesame')
+  expect(await notice.take(7)).toEqual({ state: 'unavailable', code: 'notice-lost' })
+  notice.forget(8)
+  expect(action.setBadgeText).toHaveBeenCalledWith({ tabId: 8, text: '' })
+})
+
+it('discards a toolbar read that navigation or another click overtakes', async () => {
+  const action = {
+    ...fakeAction(),
+    getBadgeText: async () => '!',
+    getTitle: async () => 'Click the login field, then try again.',
+  }
+  const notice = createMissedResultNotice(action, 'Sesame')
+  const stale = notice.take(7)
+  notice.forget(7)
+  const newer = notice.take(7)
+  await expect(stale).resolves.toBeUndefined()
+  await expect(newer).resolves.toMatchObject({ code: 'multiple-matches' })
+  const interrupted = notice.take(7)
+  await notice.hold(7, { state: 'unavailable', code: 'approval-declined' })
+  await expect(interrupted).resolves.toBeUndefined()
+  await expect(notice.take(7)).resolves.toMatchObject({ code: 'approval-declined' })
+})
+
+it('removes the busy notice when the first login succeeds, even from the prompt', async () => {
+  const notice = createMissedResultNotice(fakeAction(), 'Sesame')
+  const last = createLastFillTracker(Date.now, notice.forget)
+  await notice.hold(7, { state: 'unavailable', code: 'fill-in-progress' })
+  last.record(7, { usernameFilled: false, passwordFilled: true, matchKind: 'exact' })
+  expect(await notice.take(7)).toBeUndefined()
+  expect(last.lookup(7)?.passwordFilled).toBe(true)
 })

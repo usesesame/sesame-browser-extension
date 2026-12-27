@@ -10,10 +10,11 @@
 </button>
 
 <style>
-  .switch { position: relative; flex: none; width: 44px; height: 26px; padding: 0; border: 0; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--text) 22%, var(--surface)); cursor: pointer; transition: background .15s ease; }
-  .switch.on { background: var(--accent); }
-  .switch:disabled { cursor: wait; opacity: var(--control-disabled); }
-  .knob { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 2px rgb(0 0 0 / .25); transition: transform .15s ease; }
-  .switch.on .knob { transform: translateX(18px); }
-  @media (prefers-reduced-motion: reduce) { .switch, .knob { transition: none; } }
+  .switch { display: inline-flex; width: 2.75rem; height: 1.625rem; flex: none; align-items: center; border: 0; border-radius: var(--radius-pill); padding: .1875rem; background: var(--switch-off); cursor: pointer; transition: background-color var(--t-mid) ease, opacity var(--t-mid) ease; }
+  .switch.on { background-color: var(--switch-on); }
+  .switch:disabled { opacity: .45; cursor: progress; transition-delay: 0s, .3s; }
+  .knob { width: 1.25rem; height: 1.25rem; border-radius: var(--radius-pill); background: #fff; box-shadow: var(--shadow-knob); transition: transform var(--t-mid) var(--ease-out), width var(--t-fast) var(--ease-out); }
+  .on .knob { transform: translateX(1.125rem); }
+  .switch:active:not(:disabled) .knob { width: 1.5rem; }
+  .switch.on:active:not(:disabled) .knob { transform: translateX(.875rem); }
 </style>

@@ -48,7 +48,7 @@ describe('popup pending state', () => {
 
   it('does not promise that a cancelled request changed nothing', () => {
     const message = generatedMessage({ ok: false, code: 'cancelled' })
-    expect(message).toBe('Cancelled. Check your vault for the new password.')
+    expect(message).toBe('Check your vault before trying again.')
     expect(message).not.toMatch(/Nothing was changed/)
   })
 

@@ -9,7 +9,7 @@ export interface PopupResultDeps {
   queryActiveTab(): Promise<{ id?: number; url?: string } | undefined>
   tabOrigin(tabId: number): Promise<string | null>
   pageOrigin(url: string | undefined): string | null
-  showStatus(tabId: number, result: PublicFillResult): Promise<unknown>
+  showStatus(tabId: number, result: PublicFillResult, origin: string): Promise<boolean>
 }
 
 export type PopupResultDelivery = 'popup' | 'page' | 'dropped'
@@ -39,10 +39,18 @@ export function createPopupResultRelay(port: PopupResultPort, deps: PopupResultD
     if (!page) return 'dropped'
     try {
       if (await deps.tabOrigin(page.tabId) !== page.origin) return 'dropped'
-      await deps.showStatus(page.tabId, pageResult)
-      return 'page'
+      return await deps.showStatus(page.tabId, pageResult, page.origin) ? 'page' : 'dropped'
     } catch {
       return 'dropped'
     }
   }
+}
+
+export async function deliverFieldResult(
+  deliver: ReturnType<typeof createPopupResultRelay>,
+  surface: 'identity' | 'card' | 'totp',
+  request: Promise<{ ok: true } | { ok: false; code: string }>,
+) {
+  const result = await request.catch(() => ({ ok: false as const, code: 'fill-failed' }))
+  return deliver(result, result.ok ? undefined : { state: 'unavailable', code: result.code, surface })
 }

@@ -1,21 +1,17 @@
-import { isVisibleInput } from '../shared/dom'
+import { matchesPreparedForm, prepareForm, readPageForms, selectedForm, type PreparedForm } from './page-forms'
 import { isRecord } from '../shared/values'
-import { setValue, type Credential, type FillPhase } from './field-writer'
+import { writeForm, type Credential, type FillPhase } from './field-writer'
 import {
   fitsPasswordLimit,
-  inspectPasswordSurface,
-  isCurrentPasswordField,
   isPasswordLengthLimit,
-  isRegistrationField,
   passwordLengthLimit,
-  visiblePasswordFields,
 } from './registration'
 
 export type PasswordChangeOutcome =
   | { version: 1; ok: true; code: 'password-change-filled'; currentFilled: number; newFilled: number; maxLength?: number }
   | { version: 1; ok: false; code: string }
 
-type PendingPasswordChange = { token: string; origin: string }
+type PendingPasswordChange = { token: string; origin: string; form: PreparedForm }
 type IsolatedWorld = typeof globalThis & { __sesamePendingPasswordChangeV1?: PendingPasswordChange }
 
 const PASSWORD_CHANGE_VERSION = 1
@@ -46,39 +42,34 @@ export function fillPasswordChangeSurface(
     return success(0, 0)
   }
 
+  let prepared: PreparedForm | undefined
+  if (phase !== 'prepare' && phase !== 'fill') return failure('stale-document')
   if (phase === 'fill') {
     const pending = isolated[PENDING_KEY]
     clearPending(isolated)
     if (!pending || pending.token !== documentToken || pending.origin !== expectedOrigin) {
       return failure('stale-document')
     }
+    prepared = pending.form
   }
-
-  if (inspectPasswordSurface() !== 'password-change') {
+  const { forms } = readPageForms()
+  const form = selectedForm(forms)
+  if (prepared && !matchesPreparedForm(prepared, form)) return failure('stale-document')
+  if (form === 'multiple-matches' || form?.kind === 'ambiguous') return failure('multiple-matches')
+  if (form?.kind !== 'password-change' || !form.current) {
+    if (forms.some((item) => item.current) && forms.some((item) => item.newPasswords.length)) return failure('multiple-matches')
     return failure('not-password-change-form')
   }
-
-  const passwords = visiblePasswordFields().filter((field) => isVisibleInput(field))
-  const current = passwords.filter(isCurrentPasswordField)
-  const next = passwords.filter((field) => isRegistrationField(field) && !isCurrentPasswordField(field))
-  if (passwords.some((field) => !isCurrentPasswordField(field) && !isRegistrationField(field))) {
-    return failure('multiple-matches')
-  }
-  if (current.length !== 1 || next.length < 1 || next.length > 2) {
-    return failure('multiple-matches')
-  }
-  const owners = new Set([...current, ...next].map((field) => field.form ?? field.parentElement ?? field))
-  if (owners.size !== 1) {
-    return failure('multiple-matches')
-  }
+  if (form.covered) return failure('field-covered')
+  const { current, newPasswords: next } = form
 
   if (phase === 'prepare') {
     Object.defineProperty(isolated, PENDING_KEY, {
       configurable: true,
-      value: { token: documentToken, origin: expectedOrigin },
+      value: { token: documentToken, origin: expectedOrigin, form: prepareForm(form) },
       writable: true,
     })
-    return success(current.length, next.length, passwordLengthLimit(next))
+    return success(1, next.length, passwordLengthLimit(next))
   }
 
   if (!credential || typeof credential.password !== 'string' || credential.password.length === 0) {
@@ -93,30 +84,17 @@ export function fillPasswordChangeSurface(
     return failure('password-limit-too-short')
   }
 
-  const nativeValueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
-  if (typeof nativeValueSetter !== 'function') {
-    return failure('field-write-failed')
-  }
-
-  let currentFilled = 0
-  let newFilled = 0
   try {
-    if (!setValue(current[0], credential.password, nativeValueSetter)) {
-      return failure('field-write-failed')
-    }
-    currentFilled = 1
-    for (const field of next) {
-      if (!setValue(field, newPassword, nativeValueSetter)) {
-        return failure('field-write-failed')
-      }
-      newFilled += 1
-    }
+    const writes = [
+      { field: current, value: credential.password },
+      ...next.map((field) => ({ field, value: newPassword })),
+    ]
+    return writeForm(expectedOrigin, form, writes) ? success(1, next.length) : failure('field-write-failed')
   } finally {
     credential.username = ''
     credential.password = ''
     clearPending(isolated)
   }
-  return success(currentFilled, newFilled)
 }
 
 export function normalizePasswordChangeOutcome(value: unknown): PasswordChangeOutcome {
@@ -135,7 +113,7 @@ export function normalizePasswordChangeOutcome(value: unknown): PasswordChangeOu
     return success(1, value.newFilled as number, value.maxLength as number | undefined)
   }
   const safeCodes = new Set([
-    'field-write-failed', 'multiple-matches', 'not-password-change-form', 'origin-mismatch',
+    'field-covered', 'field-write-failed', 'multiple-matches', 'not-password-change-form', 'origin-mismatch',
     'password-change-fill-failed', 'password-limit-too-short', 'stale-document', 'fill-failed', 'no-fields',
   ])
   if (value.ok === false && typeof value.code === 'string' && safeCodes.has(value.code)) {

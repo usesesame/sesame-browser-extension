@@ -64,8 +64,10 @@ export function pairedPort(port: NativePort, load = profileKeys): NativePort {
     if (!keys) {
       if (request.type === 'capabilities' && isNativeRequest(probe)) {
         const status = safeNativeResponse(await post(probe), probe)
-        if (status.ok && 'capabilities' in status && !status.capabilities.desktopAvailable) {
-          failure = 'desktop-unavailable'
+        if (!status.ok) failure = status.code
+        else if ('capabilities' in status) {
+          if (!status.capabilities.desktopAvailable) failure = 'desktop-unavailable'
+          else failure = status.capabilities.locked ? 'pairing-locked' : 'pairing-required'
         }
       }
       throw new Error('Pair this browser')
@@ -101,7 +103,7 @@ export function pairedPort(port: NativePort, load = profileKeys): NativePort {
         if (!stopped) for (const listener of replies) listener(response)
       }, () => {
         if (stopped) return
-        failure ??= 'pairing-required'
+        failure ??= isRecord(request) && request.type === 'capabilities' ? 'pairing-unconfirmed' : 'pairing-required'
         for (const listener of failures) listener()
       })
     },

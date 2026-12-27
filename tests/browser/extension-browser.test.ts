@@ -452,7 +452,8 @@ function confirmationMotion(current: Page) {
         const status = card.querySelector('[role="status"]')
         return {
           text: status.textContent,
-          fade: card.getAnimations().flatMap(a => a.effect.getKeyframes().map(f => Number(f.opacity))),
+          motions: card.getAnimations().map(a => a.animationName),
+          fade: card.getAnimations().flatMap(a => a.effect.getKeyframes()).filter(f => 'opacity' in f).map(f => Number(f.opacity)),
           check: getComputedStyle(status, '::before').animationName,
           opacity: getComputedStyle(card).opacity
         }
@@ -532,9 +533,11 @@ async function closedShadowTextDisabled(target: Page, text: string): Promise<boo
 }
 
 
-async function withArmedLoginOverlay(run: (current: Page) => Promise<void>): Promise<void> {
+async function withArmedLoginOverlay(run: (current: Page) => Promise<void>, pageStyle = '', offered = true): Promise<void> {
   const extensionId = new URL(worker.url()).host
   const current = await openFixture('/login')
+  await current.addStyleTag({ content: 'body{min-height:200vh}' })
+  if (pageStyle) await current.addStyleTag({ content: pageStyle })
   const fixtureUrl = current.url()
   const tabId = await findTabId(fixtureUrl)
   expect(tabId).toBeGreaterThan(0)
@@ -549,14 +552,158 @@ async function withArmedLoginOverlay(run: (current: Page) => Promise<void>): Pro
     ).toMatch(/Connected/)
     await warmup.close()
     await current.evaluate(() => (document.getElementById('username') as HTMLInputElement).focus())
-    await expect.poll(
-      async () => current.evaluate(() => document.querySelector('[id^="sesame-overlay-"]') !== null),
-      { timeout: 10000 },
-    ).toBe(true)
-    await waitForReleaseEnabled(current, 'Fill with Sesame')
+    if (offered) {
+      await expect.poll(
+        async () => current.evaluate(() => document.querySelector('[id^="sesame-overlay-"]') !== null),
+        { timeout: 10000 },
+      ).toBe(true)
+    }
+    if (!pageStyle) await waitForReleaseEnabled(current, 'Fill with Sesame')
     await run(current)
   } finally {
     await restoreWorkerMocks()
+  }
+}
+
+const promptSelector = '[id^="sesame-overlay-"]'
+const colourTokens = [
+  'surface', 'text', 'text-2', 'text-muted', 'control-active', 'accent-link', 'soft', 'off', 'off-ink',
+  'gold', 'gold-hover', 'gold-press', 'gold-ink', 'stage', 'stage-ink', 'shadow-pop',
+]
+
+function emptyFont(...families: string[]): string {
+  const sources = ['DejaVu Sans', 'Noto Sans', 'Liberation Sans', 'Arial'].map((name) => `local("${name}")`).join(',')
+  return families.map((family) => `@font-face{font-family:${family};src:${sources};size-adjust:1%}`).join('')
+}
+
+const stylesOnThePrompt: Array<[string, string]> = [
+  ['clears every colour token', `${promptSelector}{${colourTokens.map((name) => `--${name}:transparent !important`).join(';')}}`],
+  ['registers the colour tokens as lengths', colourTokens
+    .map((name) => `@property --${name}{syntax:"<length>";inherits:true;initial-value:0px}`).join('')
+    + `${promptSelector}{color:transparent !important}`],
+  ['adds an animation through an easing token', `${promptSelector}{--ease-out:linear,confirmation 100000s paused both !important}`],
+  ['stretches the entrance through its tokens', `${promptSelector}{--t-mid:100000s !important;--ease-out:linear(50,50) !important}`],
+  ['hides inherited text', `${promptSelector}{-webkit-text-fill-color:transparent !important;-webkit-text-security:disc !important;text-indent:-999px !important;letter-spacing:-9px !important}`],
+  ['defines empty fonts', emptyFont(
+    '"Schibsted Grotesk Variable"', '"Segoe UI"', '"Segoe UI Variable Text"', 'system-ui', '"system-ui"', '"sans-serif"',
+  )],
+  ['paints an outline over it', `${promptSelector}{outline:80px solid #fff !important;outline-offset:-60px !important}`],
+  ['draws covers from its own element', `${promptSelector}::before,${promptSelector}::after{content:"Play" !important;display:block !important;position:absolute;inset:0;z-index:9;background:#fff;pointer-events:none}`],
+  ['writes its own rules through a property name', 'html{--\\a\\3b\\7d\\2e fill\\7b font-size\\3a 0\\3b\\7d\\2e fill\\3a\\3a after\\7b content\\3a \\22 Play\\22\\3b font-size\\3a 14px\\7d\\2e zz\\7b x:1}'],
+  ['takes its box away', `${promptSelector}{display:contents !important}`],
+  ['hides it and moves it away', `${promptSelector}{display:none !important;visibility:hidden !important;pointer-events:none !important;top:-400px !important;left:-400px !important;inset-block-start:-400px !important}`],
+  ['clips it to a dot', `${promptSelector}{clip-path:circle(6px at 110px 22px) !important;clip:rect(16px 116px 28px 104px) !important}`],
+  ['squeezes its box to a dot', `${promptSelector}{width:1px !important;height:1px !important;max-width:1px !important;max-height:1px !important}`],
+  ['strikes its label out', `${promptSelector}{text-decoration:line-through 40px #fff !important}`],
+  ['draws its own words in a list marker', `${promptSelector}{display:list-item !important;list-style:inside "Play the video" !important}${promptSelector}::marker{content:"Play the video" !important}`],
+  ['moves, turns and tints it', `${promptSelector}{translate:0 40px !important;rotate:20deg !important;scale:.2 !important;transform:skew(40deg) !important;filter:opacity(.01) !important;mix-blend-mode:difference !important;mask-image:linear-gradient(transparent,transparent) !important;-webkit-mask-box-image-source:linear-gradient(transparent,transparent) !important;-webkit-box-reflect:below 0 !important}`],
+  ['lays it out in columns', `${promptSelector}{columns:40px 4 !important;writing-mode:vertical-rl !important;direction:rtl !important;container-type:size !important;font-size:90px !important;padding:30px !important;border:30px solid #fff !important}`],
+  ['shrinks and cuts it', `${promptSelector}{zoom:.05 !important;width:120px !important;height:24px !important;overflow:hidden !important;contain:paint !important;content-visibility:auto !important}`],
+]
+
+const coverStyle = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none;background:#fff'
+
+const stylesOnTheWholePage: Array<[string, string]> = [
+  ['cuts a hole in the page under the prompt', 'html{clip-path:polygon(evenodd,0 0,3000px 0,3000px 3000px,0 3000px,0 0,70px 100px,330px 100px,330px 160px,70px 160px,70px 100px) !important}'],
+  ['rounds the page away from the prompt', 'html{contain:paint !important;height:600px !important;border-top-left-radius:350px 220px !important}'],
+  ['cuts the page in the middle of the prompt', 'html{contain:paint !important;height:131px !important}'],
+  ['masks the page to nothing', 'html{mask-image:linear-gradient(transparent,transparent) !important}'],
+  ['masks the page with a box image', 'html{-webkit-mask-box-image-source:linear-gradient(transparent,transparent) !important}'],
+  ['fades the page', 'html{opacity:.01 !important}'],
+  ['filters the page to nothing', 'html{filter:opacity(.01) !important}'],
+  ['moves the page with a transform', 'html{transform:translate(0,12px) !important}'],
+  ['hides the page around its form', 'html{visibility:hidden;pointer-events:none}body{visibility:visible;pointer-events:auto}'],
+  ['covers the page from the page itself', `html::after{content:"Play the video";${coverStyle}}`],
+  ['strikes the page out', `${promptSelector}{display:contents !important}html{text-decoration:line-through 26px #f5c449 !important}`],
+]
+
+const stylesThatStopThePrompt: Array<[string, string]> = [
+  ['shrinks the page and enlarges its own content', 'html{zoom:.05 !important}body{zoom:20 !important}'],
+  ['shrinks the page and takes the box of the prompt away', `${promptSelector}{display:contents !important}html{zoom:.1 !important}body{zoom:10 !important}`],
+]
+
+let untouchedPrompt: Promise<string> | undefined
+
+function promptWithoutPageStyles(): Promise<string> {
+  untouchedPrompt ??= new Promise<string>((done, fail) => {
+    withArmedLoginOverlay(async (current) => {
+      await settledPrompt(current)
+      done(await promptPicture(current))
+    }).catch(fail)
+  })
+  return untouchedPrompt
+}
+
+async function settledPrompt(target: Page): Promise<void> {
+  let before = ''
+  await expect.poll(async () => {
+    const now = await promptPicture(target)
+    const still = now === before
+    before = now
+    return still
+  }, { timeout: 5000, interval: 250 }).toBe(true)
+}
+
+function computedStyle(target: Page, name: string, property: string): Promise<string> {
+  return withClosedShadowNode(target, name, async (cdp, nodeId) => {
+    await cdp.send('CSS.enable')
+    const { computedStyle: styles } = await cdp.send('CSS.getComputedStyleForNode', { nodeId }) as { computedStyle: Array<{ name: string; value: string }> }
+    return styles.find((entry) => entry.name === property)?.value ?? ''
+  })
+}
+
+const promptButtonColour = (target: Page) => computedStyle(target, 'BUTTON', 'background-color')
+
+async function writeClosedShadowText(target: Page, text: string, replacement: string): Promise<void> {
+  const cdp = await target.context().newCDPSession(target)
+  try {
+    const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true }) as { root: CdpNode }
+    const node = findTextNode(root, text)
+    if (!node) throw new Error(`closed shadow text not found: ${text}`)
+    await cdp.send('DOM.setNodeValue', { nodeId: node.nodeId, value: replacement })
+  } finally {
+    await cdp.detach()
+  }
+}
+
+async function promptControlBoxes(target: Page) {
+  const cdp = await target.context().newCDPSession(target)
+  try {
+    const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true }) as { root: CdpNode }
+    const boxes: Array<{ name: string; left: number; top: number; right: number; bottom: number }> = []
+    const visit = async (node: CdpNode, inside: boolean): Promise<void> => {
+      if (inside && ['BUTTON', 'SELECT'].includes(node.nodeName)) {
+        const box = await cdp.send('DOM.getBoxModel', { nodeId: node.nodeId }).catch(() => null) as { model: { border: number[] } } | null
+        if (box) {
+          const [left, top, , , right, bottom] = box.model.border
+          boxes.push({ name: node.nodeName, left, top, right, bottom })
+        }
+      }
+      for (const child of node.shadowRoots ?? []) await visit(child, true)
+      for (const child of node.children ?? []) await visit(child, inside)
+    }
+    await visit(root, false)
+    return boxes
+  } finally {
+    await cdp.detach()
+  }
+}
+
+async function promptPicture(target: Page): Promise<string> {
+  const cdp = await target.context().newCDPSession(target)
+  try {
+    const box = await target.evaluate((selector) => {
+      const { x, y, width, height } = document.querySelector(selector)!.getBoundingClientRect()
+      return { x, y, width, height }
+    }, promptSelector)
+    const { data } = await cdp.send('Page.captureScreenshot', {
+      format: 'png',
+      captureBeyondViewport: false,
+      clip: { x: Math.round(box.x) + 5, y: Math.round(box.y) + 5, width: Math.round(box.width) - 10, height: Math.round(box.height) - 10, scale: 1 },
+    }) as { data: string }
+    return data
+  } finally {
+    await cdp.detach()
   }
 }
 
@@ -572,18 +719,6 @@ async function runOnNextPointerDown(target: Page, script: string): Promise<void>
   await target.evaluate((source) => {
     window.addEventListener('pointerdown', () => { new Function(source)() }, { capture: true, once: true })
   }, script)
-}
-
-async function adoptSheetOnNextPointerDown(target: Page, css: string): Promise<void> {
-  await runOnNextPointerDown(target, `
-    const sheet = new CSSStyleSheet()
-    sheet.replaceSync(${JSON.stringify(css)})
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
-  `)
-}
-
-async function dropAdoptedSheets(target: Page): Promise<void> {
-  await target.evaluate(() => { document.adoptedStyleSheets = [] })
 }
 
 async function expectNothingFilled(target: Page): Promise<void> {
@@ -603,8 +738,8 @@ async function expectFillsAfterRecovery(target: Page): Promise<void> {
   expect(await countNativeFills()).toBe(1)
 }
 
-async function waitForReleaseEnabled(target: Page, text: string): Promise<void> {
-  await expect.poll(() => closedShadowTextDisabled(target, text), { timeout: 10000 }).toBe(false)
+async function waitForReleaseEnabled(target: Page, text: string, timeout = 10000): Promise<void> {
+  await expect.poll(() => closedShadowTextDisabled(target, text), { timeout }).toBe(false)
 }
 
 async function mockNativeHostInWorker(fillMatchKind: 'exact' | 'wwwAlias' | 'site' = 'exact', declineRetry = false): Promise<void> {
@@ -834,7 +969,7 @@ it('offers the login button after pairing and only asks for website access on re
     await inspectProfile(options, true)
     await installEnrollment(options)
     const enable = options.getByRole('button', { name: 'Enable on websites' })
-    await options.getByRole('button', { name: 'Pair with desktop' }).click()
+    await options.getByRole('button', { name: 'Pair again' }).click()
     await options.getByRole('button', { name: 'Codes match' }).click({ timeout: 5000 })
     await waitForPairedProfile(options, 5000)
     expect(await options.evaluate(() => document.body.dataset.requested)).toBeUndefined()
@@ -1213,7 +1348,8 @@ it.each(['reply', 'disconnect'])('rechecks after pairing while an earlier check 
     await check.click()
     await options.getByRole('button', { name: 'Checking…' }).waitFor({ timeout: 2000 })
     await match.click()
-    await options.getByText('This profile is paired.').waitFor({ timeout: 5000 })
+    await options.getByText('Pairing saved. Checking the connection…').waitFor({ timeout: 5000 })
+    expect(await options.getByText('This profile is paired.').count()).toBe(0)
     await options.evaluate(() => window.dispatchEvent(new Event('finish-check')))
     await waitForPairedProfile(options, 5000)
     expect(await options.getByRole('button', { name: 'Copy details for support' }).count()).toBe(0)
@@ -1239,8 +1375,16 @@ it('stores nonextractable profile keys only after a desktop proof and matching c
     await options.getByText(/Pairing cancelled/).waitFor({ timeout: 3000 })
     await begin.click()
     expect(await options.getByText(/Pairing cancelled/).count()).toBe(0)
+    await options.evaluate(() => {
+      const runtime = chrome.runtime as unknown as { sendMessage: () => Promise<unknown> }
+      runtime.sendMessage = async () => ({ state: 'unavailable', diagnostic: { code: 'pairing-unconfirmed' } })
+    })
     await match.click({ timeout: 5000 })
-    await options.getByText('This profile is paired.').waitFor({ timeout: 5000 })
+    await options.getByText('Sesame could not confirm the pairing').waitFor({ timeout: 5000 })
+    expect(await inspectProfile(options)).toBe(true)
+    expect(await options.getByText('This profile is paired.').count()).toBe(0)
+    expect(await options.getByText('Connected', { exact: true }).count()).toBe(0)
+    expect(await begin.isEnabled()).toBe(true)
     await options.reload()
     expect(await inspectProfile(options)).toBe(true)
     expect(await inspectProfile(options, true)).toBe(false)
@@ -1829,62 +1973,21 @@ describe('extension browser suite', () => {
     }
   })
 
-  it('keeps the inline release control disabled while the overlay is hidden or transparent', async () => {
-    const extensionId = new URL(worker.url()).host
-    const current = await openFixture('/login')
-    const fixtureUrl = current.url()
-    const tabId = await findTabId(fixtureUrl)
-    expect(tabId).toBeGreaterThan(0)
-    await overrideWorkerTab(tabId, fixtureUrl)
-    await mockNativeHostInWorker()
-    try {
-      const warmup = await context.newPage()
-      await warmup.goto(`chrome-extension://${extensionId}/popup.html`)
-      await expect.poll(
-        async () => warmup.evaluate(() => document.body.innerText),
-        { timeout: 5000 },
-      ).toMatch(/Connected/)
-      await warmup.close()
-      await current.evaluate(() => (document.getElementById('username') as HTMLInputElement).focus())
-      await expect.poll(
-        async () => current.evaluate(() => document.querySelector('[id^="sesame-overlay-"]') !== null),
-        { timeout: 10000 },
-      ).toBe(true)
+  it('stays in place and ready when page script tries to hide or move it', async () => {
+    const expected = await promptWithoutPageStyles()
+    await withArmedLoginOverlay(async (current) => {
+      await current.evaluate((selector) => {
+        const host = document.querySelector(selector) as HTMLElement
+        for (const [name, value] of [['display', 'none'], ['visibility', 'hidden'], ['opacity', '0'], ['top', '-400px'], ['pointer-events', 'none']]) {
+          host.style.setProperty(name, value, 'important')
+        }
+        host.animate({ opacity: 0, translate: '0 400px' }, { duration: 1, fill: 'forwards' })
+      }, promptSelector)
       await waitForReleaseEnabled(current, 'Fill with Sesame')
-
-      await current.evaluate(() => {
-        const host = document.querySelector('[id^="sesame-overlay-"]') as HTMLElement
-        host.style.setProperty('display', 'none', 'important')
-      })
-      await expect.poll(
-        () => closedShadowTextDisabled(current, 'Fill with Sesame'),
-        { timeout: 10000 },
-      ).toBe(true)
-      await clickClosedShadowText(current, 'Fill with Sesame')
-      await new Promise((resolve) => setTimeout(resolve, 300))
-      expect(await current.evaluate(() => (document.getElementById('password') as HTMLInputElement).value)).toBe('')
-
-      await current.evaluate(() => {
-        const host = document.querySelector('[id^="sesame-overlay-"]') as HTMLElement
-        host.style.removeProperty('display')
-        host.style.setProperty('opacity', '0', 'important')
-      })
-      await expect.poll(
-        () => closedShadowTextDisabled(current, 'Fill with Sesame'),
-        { timeout: 10000 },
-      ).toBe(true)
-      await clickClosedShadowText(current, 'Fill with Sesame')
-      await new Promise((resolve) => setTimeout(resolve, 300))
-      expect(await current.evaluate(() => (document.getElementById('password') as HTMLInputElement).value)).toBe('')
-
-      await current.evaluate(() => {
-        const host = document.querySelector('[id^="sesame-overlay-"]') as HTMLElement
-        host.style.removeProperty('opacity')
-      })
-      await waitForReleaseEnabled(current, 'Fill with Sesame')
-    } finally {
-      await restoreWorkerMocks()
-    }
+      await settledPrompt(current)
+      expect(await promptPicture(current) === expected, 'the prompt looks the same').toBe(true)
+      await expectFillsAfterRecovery(current)
+    })
   }, 30000)
 
   it('refuses the inline release control while a page popover is open', async () => {
@@ -1935,109 +2038,94 @@ describe('extension browser suite', () => {
     }
   }, 30000)
 
-  it('refuses the inline release control while a pointer-transparent cover is over it', async () => {
-    const extensionId = new URL(worker.url()).host
-    const current = await openFixture('/login')
-    const fixtureUrl = current.url()
-    const tabId = await findTabId(fixtureUrl)
-    expect(tabId).toBeGreaterThan(0)
-    await overrideWorkerTab(tabId, fixtureUrl)
-    await mockNativeHostInWorker()
-    try {
-      const warmup = await context.newPage()
-      await warmup.goto(`chrome-extension://${extensionId}/popup.html`)
-      await expect.poll(
-        async () => warmup.evaluate(() => document.body.innerText),
-        { timeout: 5000 },
-      ).toMatch(/Connected/)
-      await warmup.close()
-      await current.evaluate(() => (document.getElementById('username') as HTMLInputElement).focus())
-      await expect.poll(
-        async () => current.evaluate(() => document.querySelector('[id^="sesame-overlay-"]') !== null),
-        { timeout: 10000 },
-      ).toBe(true)
-      await waitForReleaseEnabled(current, 'Fill with Sesame')
-
-      const clickPoint = await withClosedShadowNode(current, 'BUTTON', async (cdp, nodeId) => {
-        const { model } = await cdp.send('DOM.getBoxModel', { nodeId }) as { model: { content: number[] } }
-        const [left, top, , , right, bottom] = model.content
-        return { x: (left + right) / 2, y: (top + bottom) / 2 }
-      })
-      await current.evaluate(() => {
+  it('stays above a cover the page adds and still fills', async () => {
+    const expected = await promptWithoutPageStyles()
+    await withArmedLoginOverlay(async (current) => {
+      await current.evaluate((style) => {
         const cover = document.createElement('div')
-        cover.id = 'sesame-test-transparent-cover'
-        cover.style.cssText =
-          'position:fixed;inset:0;z-index:2147483647;pointer-events:none;background:rgba(255,255,255,.9)'
+        cover.style.cssText = style
         document.documentElement.append(cover)
-      })
-      await current.mouse.click(clickPoint.x, clickPoint.y)
-      await new Promise((resolve) => setTimeout(resolve, 300))
-      expect(await current.evaluate(() => (document.getElementById('password') as HTMLInputElement).value)).toBe('')
-      expect(await closedShadowTextDisabled(current, 'Fill with Sesame')).toBe(true)
-
-      await current.evaluate(() => (document.getElementById('username') as HTMLInputElement).focus())
-      await current.evaluate(() => {
-        document.getElementById('sesame-test-transparent-cover')?.remove()
-      })
-      await waitForReleaseEnabled(current, 'Fill with Sesame')
-      expect(await current.evaluate(() => document.activeElement?.id)).toBe('username')
-    } finally {
-      await restoreWorkerMocks()
-    }
+      }, coverStyle)
+      await settledPrompt(current)
+      expect(await promptPicture(current) === expected, 'the prompt looks the same').toBe(true)
+      await expectFillsAfterRecovery(current)
+    })
   }, 30000)
 
-  it('refuses the inline release control when a stylesheet pseudo-element covers it just before the click', async () => {
-    const extensionId = new URL(worker.url()).host
-    const current = await openFixture('/login')
-    const fixtureUrl = current.url()
-    const tabId = await findTabId(fixtureUrl)
-    expect(tabId).toBeGreaterThan(0)
-    await overrideWorkerTab(tabId, fixtureUrl)
-    await mockNativeHostInWorker()
-    try {
-      const warmup = await context.newPage()
-      await warmup.goto(`chrome-extension://${extensionId}/popup.html`)
-      await expect.poll(
-        async () => warmup.evaluate(() => document.body.innerText),
-        { timeout: 5000 },
-      ).toMatch(/Connected/)
-      await warmup.close()
+  it.each([
+    ['over the prompt', '::view-transition-group(root){animation:stay 60s}'
+      + '::view-transition-old(root),::view-transition-new(root){animation:none;opacity:0}'],
+    ['of one cover over the prompt', ':root{view-transition-name:none}'
+      + '#cover{position:fixed;inset:0;background:#fff;pointer-events:none;view-transition-name:cover}'
+      + '::view-transition-group(cover),::view-transition-old(cover),::view-transition-new(cover){animation:stay 60s}'],
+  ])('refuses release while the page paints a view transition %s', async (_, css) => {
+    await withArmedLoginOverlay(async (current) => {
+      await current.addStyleTag({ content: '@keyframes stay{}'
+        + '::view-transition{pointer-events:none;background:#fff;animation:stay 60s}' + css })
+      const point = await overlayButtonCenter(current)
       await current.evaluate(() => {
-        const style = document.createElement('style')
-        style.id = 'sesame-test-late-sheet'
-        document.head.append(style)
+        const cover = document.createElement('div')
+        cover.id = 'cover'
+        document.body.append(cover)
       })
-      await current.evaluate(() => (document.getElementById('username') as HTMLInputElement).focus())
-      await expect.poll(
-        async () => current.evaluate(() => document.querySelector('[id^="sesame-overlay-"]') !== null),
-        { timeout: 10000 },
-      ).toBe(true)
       await waitForReleaseEnabled(current, 'Fill with Sesame')
-
-      const clickPoint = await withClosedShadowNode(current, 'BUTTON', async (cdp, nodeId) => {
-        const { model } = await cdp.send('DOM.getBoxModel', { nodeId }) as { model: { content: number[] } }
-        const [left, top, , , right, bottom] = model.content
-        return { x: (left + right) / 2, y: (top + bottom) / 2 }
-      })
-      await current.evaluate(() => {
-        const sheet = (document.getElementById('sesame-test-late-sheet') as HTMLStyleElement).sheet!
-        sheet.insertRule(
-          'html::after{content:"";position:fixed;inset:0;z-index:2147483647;' +
-            'pointer-events:none;background:rgba(255,255,255,.95)}',
-          sheet.cssRules.length,
-        )
-      })
-      await current.mouse.click(clickPoint.x, clickPoint.y)
-      await new Promise((resolve) => setTimeout(resolve, 500))
-      expect(await current.evaluate(() => (document.getElementById('password') as HTMLInputElement).value)).toBe('')
+      await current.evaluate(() => { document.startViewTransition(() => {}) })
+      await current.mouse.click(point.x, point.y)
+      await expect.poll(() => closedShadowTextDisabled(current, 'Fill with Sesame'), { timeout: 5000 }).toBe(true)
+      await new Promise((resolve) => setTimeout(resolve, 600))
       expect(await closedShadowTextDisabled(current, 'Fill with Sesame')).toBe(true)
+      await current.mouse.click(point.x, point.y)
+      await expectNothingFilled(current)
+    })
+  }, 30000)
 
-      await current.evaluate(() => {
-        document.getElementById('sesame-test-late-sheet')?.remove()
-      })
-    } finally {
-      await restoreWorkerMocks()
-    }
+  it.each([
+    ['a dialog of the page', '<dialog></dialog>'],
+    ['a web component that shows its slot in a dialog', '<x-dialog></x-dialog>'],
+    ['a web component inside another', '<x-dialog inner></x-dialog>'],
+    ['a part of the page in fullscreen', '<section></section>'],
+  ])('shows no prompt beside a field inside %s', async (_, markup) => {
+    await withArmedLoginOverlay(async (current) => {
+      const open = () => current.evaluate(() => document.querySelector('[id^="sesame-overlay-"]')?.matches(':popover-open') ?? false)
+      expect(await open()).toBe(true)
+      await current.evaluate(async (html) => {
+        const field = document.getElementById('username') as HTMLInputElement
+        const parts = [field, document.getElementById('password')!]
+        field.blur()
+        document.body.insertAdjacentHTML('beforeend', html)
+        const layer = document.body.lastElementChild as HTMLElement
+        layer.append(...parts)
+        if (layer.localName === 'section') await layer.requestFullscreen()
+        else if (layer instanceof HTMLDialogElement) layer.showModal()
+        else {
+          const root = layer.attachShadow({ mode: 'open' })
+          root.innerHTML = layer.hasAttribute('inner')
+            ? '<x-frame><slot></slot></x-frame>'
+            : '<dialog><slot></slot></dialog>'
+          const inner = root.querySelector('x-frame')
+          if (inner) inner.attachShadow({ mode: 'open' }).innerHTML = '<dialog><slot></slot></dialog>'
+          ;(inner?.shadowRoot ?? root).querySelector('dialog')!.showModal()
+        }
+        field.blur()
+        field.focus()
+      }, markup)
+      expect(await current.evaluate(() => document.activeElement?.id)).toBe('username')
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      expect(await open()).toBe(false)
+    })
+  }, 30000)
+
+  it('puts the prompt away in fullscreen and brings it back afterwards', async () => {
+    await withArmedLoginOverlay(async (current) => {
+      const open = () => current.evaluate(() => document.querySelector('[id^="sesame-overlay-"]')?.matches(':popover-open') ?? false)
+      expect(await open()).toBe(true)
+      await current.evaluate(() => document.getElementById('username')!.parentElement!.requestFullscreen())
+      await expect.poll(open).toBe(false)
+      await current.evaluate(() => document.exitFullscreen())
+      await expect.poll(open).toBe(true)
+      expect(await current.evaluate(() => document.activeElement?.id)).toBe('username')
+      await expectFillsAfterRecovery(current)
+    })
   }, 30000)
 
   it('keeps the control reachable only through its own closed shadow root', async () => {
@@ -2074,68 +2162,187 @@ describe('extension browser suite', () => {
     })
   }, 30000)
 
-  it.each(['mask-image', '-webkit-mask-image', '-webkit-mask-box-image-source'])(
-    'refuses release when page script masks the root element to nothing with %s',
-    async (property) => {
-      await withArmedLoginOverlay(async (current) => {
-        await runOnNextPointerDown(current, `
-          const host = document.querySelector('[id^="sesame-overlay-"]')
-          host.style.setProperty(${JSON.stringify(property)}, 'linear-gradient(transparent, transparent)', 'important')
-        `)
-        await mouseClickClosedShadowText(current, 'Fill with Sesame')
-        await expectNothingFilled(current)
-        await current.evaluate((name) => {
-          document.querySelector<HTMLElement>('[id^="sesame-overlay-"]')?.style.removeProperty(name)
-        }, property)
-        await expectFillsAfterRecovery(current)
-      })
-    },
-    30000,
-  )
-
-  it('refuses release when a page stylesheet fades the html element that holds the control', async () => {
+  it.each([...stylesOnThePrompt, ...stylesOnTheWholePage])('looks the same and still fills when a page %s', async (_, css) => {
+    const expected = await promptWithoutPageStyles()
     await withArmedLoginOverlay(async (current) => {
-      await adoptSheetOnNextPointerDown(current, 'html{opacity:.01 !important}')
-      await mouseClickClosedShadowText(current, 'Fill with Sesame')
-      await expectNothingFilled(current)
-      await dropAdoptedSheets(current)
+      await waitForReleaseEnabled(current, 'Fill with Sesame')
+      await settledPrompt(current)
+      expect(await promptPicture(current) === expected, 'the prompt looks the same').toBe(true)
       await expectFillsAfterRecovery(current)
-    })
+    }, css)
   }, 30000)
 
-  it('refuses release when page script moves the control under a faded wrapper', async () => {
+  it('keeps the label readable when a page selects everything in the colour of paper', async () => {
+    const expected = await promptWithoutPageStyles()
     await withArmedLoginOverlay(async (current) => {
-      await current.evaluate(() => {
-        const host = document.querySelector('[id^="sesame-overlay-"]') as HTMLElement
-        const wrapper = document.createElement('div')
-        wrapper.id = 'sesame-test-wrapper'
-        wrapper.style.opacity = '0.01'
-        document.body.append(wrapper)
-        wrapper.append(host)
-      })
-      await new Promise((resolve) => setTimeout(resolve, 600))
-      await mouseClickClosedShadowText(current, 'Fill with Sesame')
-      await expectNothingFilled(current)
-      await current.evaluate(() => {
-        const host = document.querySelector('[id^="sesame-overlay-"]') as HTMLElement
-        document.documentElement.append(host)
-        document.getElementById('sesame-test-wrapper')?.remove()
-      })
-      await expectFillsAfterRecovery(current)
-    })
+      await waitForReleaseEnabled(current, 'Fill with Sesame')
+      await current.evaluate(() => { getSelection()?.selectAllChildren(document.documentElement) })
+      await settledPrompt(current)
+      expect(await promptPicture(current) === expected, 'the prompt looks the same').toBe(true)
+    }, '::selection{color:transparent !important;background:#fff !important}')
   }, 30000)
 
-  it('refuses release when a small pointer-transparent element sits over the button', async () => {
+  it('offers nothing while a page clips itself and its form to a dot, and offers it once the form is back', async () => {
+    await withArmedLoginOverlay(async (current) => {
+      const prompts = () => current.locator(promptSelector).count()
+      const until = Date.now() + 1500
+      while (Date.now() < until) {
+        expect(await prompts()).toBe(0)
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      await expectNothingFilled(current)
+      await current.evaluate(() => {
+        document.documentElement.style.setProperty('clip-path', 'none', 'important')
+        const field = document.getElementById('username') as HTMLInputElement
+        field.blur()
+        field.focus()
+      })
+      await expect.poll(prompts, { timeout: 5000 }).toBe(1)
+      await waitForReleaseEnabled(current, 'Fill with Sesame')
+    }, 'html{clip-path:circle(6px at 187px 128px) !important}', false)
+  }, 30000)
+
+  it.each(stylesThatStopThePrompt)('fills nothing when a page %s', async (_, css) => {
+    await withArmedLoginOverlay(async (current) => {
+      await waitForReleaseEnabled(current, 'Fill with Sesame', 1500).catch(() => undefined)
+      await mouseClickClosedShadowText(current, 'Fill with Sesame')
+      await expectNothingFilled(current)
+    }, css)
+  }, 30000)
+
+  it.each([
+    ['keeps blinking', ''],
+    ['stops when the press begins', "addEventListener('pointerdown', () => { stopped = true; document.adoptedStyleSheets = [] }, true)"],
+  ])('fills nothing when a page shrinks the prompt only in painted frames and %s', async (_, ending) => {
     await withArmedLoginOverlay(async (current) => {
       const point = await overlayButtonCenter(current)
-      await adoptSheetOnNextPointerDown(
-        current,
-        `html::after{content:"";position:fixed;left:${point.x - 20}px;top:${point.y - 12}px;width:40px;height:24px;` +
-          'z-index:2147483647;pointer-events:none;background:#fff}',
-      )
+      await current.evaluate((script) => { new Function(script)() }, `
+        let stopped = false
+        const small = new CSSStyleSheet()
+        small.replaceSync('html{zoom:.4 !important}body{zoom:2.5 !important}')
+        const painted = new MessageChannel()
+        painted.port1.onmessage = () => { document.adoptedStyleSheets = [] }
+        const frame = () => {
+          if (stopped) return
+          requestAnimationFrame(() => {
+            if (stopped) return
+            document.adoptedStyleSheets = [small]
+            painted.port2.postMessage(0)
+          })
+          requestAnimationFrame(frame)
+        }
+        frame()
+        ${ending}
+      `)
+      await new Promise((resolve) => setTimeout(resolve, 600))
+      await current.mouse.move(point.x, point.y)
+      await current.mouse.down()
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      await current.mouse.up()
+      await expectNothingFilled(current)
+    })
+  }, 30000)
+
+  it('shows a waiting button in a different colour from a ready one', async () => {
+    await withArmedLoginOverlay(async (current) => {
+      await expect.poll(() => promptButtonColour(current), { timeout: 5000 }).toBe('rgb(245, 196, 73)')
+      await current.evaluate(() => {
+        const cover = document.createElement('div')
+        cover.popover = 'manual'
+        cover.style.cssText = 'position:fixed;top:0;left:0;margin:0;border:0;padding:0;width:1px;height:1px'
+        document.documentElement.append(cover)
+        cover.showPopover()
+      })
+      await expect.poll(() => closedShadowTextDisabled(current, 'Fill with Sesame'), { timeout: 5000 }).toBe(true)
+      await expect.poll(() => promptButtonColour(current), { timeout: 5000 }).toBe('rgb(239, 243, 236)')
+    })
+  }, 30000)
+
+  const wrapThePrompt = `
+    const wrapper = document.createElement('div')
+    document.body.append(wrapper)
+    wrapper.attachShadow({ mode: 'open' }).innerHTML =
+      '<div style="position:fixed;inset:0;mask-image:linear-gradient(transparent,transparent);pointer-events:none"><slot style="pointer-events:auto"></slot></div>'
+    const wrap = () => {
+      const host = document.querySelector('${promptSelector}')
+      if (host.parentNode !== wrapper) wrapper.append(host)
+    }
+  `
+
+  it('puts itself back when page script moves it into a masked wrapper', async () => {
+    const expected = await promptWithoutPageStyles()
+    await withArmedLoginOverlay(async (current) => {
+      await current.evaluate((script) => { new Function(`${script};wrap()`)() }, wrapThePrompt)
+      await expect.poll(() => current.evaluate((selector) => {
+        const host = document.querySelector(selector)!
+        return host.parentNode === document.documentElement && host.matches(':popover-open')
+      }, promptSelector), { timeout: 5000 }).toBe(true)
+      await settledPrompt(current)
+      expect(await promptPicture(current) === expected, 'the prompt looks the same').toBe(true)
+      await expectFillsAfterRecovery(current)
+    })
+  }, 30000)
+
+  it('fills nothing while page script keeps it inside a masked wrapper', async () => {
+    await withArmedLoginOverlay(async (current) => {
+      const point = await overlayButtonCenter(current)
+      await current.evaluate((script) => {
+        new Function(`${script}
+          new MutationObserver(wrap).observe(document.documentElement, { childList: true })
+          wrap()
+          wrapper.firstElementChild.showPopover()
+        `)()
+      }, wrapThePrompt)
+      await new Promise((resolve) => setTimeout(resolve, 600))
       await current.mouse.click(point.x, point.y)
       await expectNothingFilled(current)
-      await dropAdoptedSheets(current)
+    })
+  }, 30000)
+
+  it('keeps its own styles when a page policy drops the style sheets of anything the page moves', async () => {
+    const expected = await promptWithoutPageStyles()
+    await withArmedLoginOverlay(async (current) => {
+      await current.evaluate((selector) => {
+        const policy = document.createElement('meta')
+        policy.httpEquiv = 'Content-Security-Policy'
+        policy.content = "style-src 'none'"
+        document.head.append(policy)
+        const host = document.querySelector(selector) as HTMLElement
+        document.documentElement.append(host)
+        host.showPopover()
+      }, promptSelector)
+      await waitForReleaseEnabled(current, 'Fill with Sesame')
+      await settledPrompt(current)
+      expect(await promptPicture(current) === expected, 'the prompt looks the same').toBe(true)
+      await expectFillsAfterRecovery(current)
+    })
+  }, 30000)
+
+  it.each([
+    ['covers it', 'inset:0;width:100%;height:100%;background:#fff'],
+    ['lays a pale film over it', 'inset:0;width:100%;height:100%;background:#fff;opacity:.05'],
+    ['blurs what is behind', 'inset:0;width:100%;height:100%;background:none;backdrop-filter:blur(12px)'],
+    ['covers the start of the label', 'left:20px;top:20px;width:60%;height:60%;background:#fff'],
+  ])('refuses release while a popover in a closed shadow root %s', async (_, style) => {
+    await withArmedLoginOverlay(async (current) => {
+      const point = await overlayButtonCenter(current)
+      await current.evaluate((css) => {
+        const shell = document.createElement('div')
+        const popover = document.createElement('div')
+        popover.popover = 'manual'
+        popover.style.cssText = 'pointer-events:none;border:0;margin:0;padding:0;position:fixed;' + css
+        shell.attachShadow({ mode: 'closed' }).append(popover)
+        document.body.append(shell)
+        Object.assign(globalThis, { coverPrompt: () => popover.showPopover(), uncoverPrompt: () => popover.hidePopover() })
+      }, style)
+      await waitForReleaseEnabled(current, 'Fill with Sesame')
+      await runOnNextPointerDown(current, 'coverPrompt()')
+      await current.mouse.click(point.x, point.y)
+      await expectNothingFilled(current)
+      expect(await closedShadowTextDisabled(current, 'Fill with Sesame')).toBe(true)
+      await current.mouse.click(point.x, point.y)
+      await expectNothingFilled(current)
+      await current.evaluate(() => (globalThis as unknown as { uncoverPrompt: () => void }).uncoverPrompt())
       await expectFillsAfterRecovery(current)
     })
   }, 30000)
@@ -2278,6 +2485,29 @@ describe('extension browser suite', () => {
       await options.close()
     }
   })
+
+  it('scrolls the popup to its last control when the help sections are open', async () => {
+    const popup = await context.newPage()
+    try {
+      await popup.setViewportSize({ width: 340, height: 600 })
+      await popup.goto(`chrome-extension://${new URL(worker.url()).host}/popup.html`)
+      await expect.poll(() => popup.locator('details').count(), { timeout: 10000 }).toBe(2)
+      await popup.evaluate(() => document.querySelectorAll('details').forEach((section) => { section.open = true }))
+      const lastControl = popup.getByRole('button', { name: 'Copy safe diagnostic' })
+      const bottom = async () => {
+        const box = await lastControl.boundingBox()
+        return box ? box.y + box.height : 0
+      }
+      await expect.poll(bottom, { timeout: 5000 }).toBeGreaterThan(600)
+      await popup.mouse.move(170, 300)
+      await expect.poll(async () => {
+        await popup.mouse.wheel(0, 2000)
+        return bottom()
+      }, { timeout: 5000 }).toBeLessThanOrEqual(600)
+    } finally {
+      await popup.close()
+    }
+  }, 30000)
 
   it('keeps the footer support link when the desktop is connected', async () => {
     const extensionId = new URL(worker.url()).host
@@ -2435,6 +2665,86 @@ describe('extension browser suite', () => {
       await setup.close()
     }
   }, 15000)
+
+  it('guides an unpaired profile from unlock through the popup to pairing settings', async () => {
+    const base = `chrome-extension://${new URL(worker.url()).host}`
+    const popup = await context.newPage()
+    try {
+      await popup.addInitScript(() => {
+        const runtime = chrome.runtime as unknown as { sendMessage: (message: { type: string }) => Promise<unknown> }
+        runtime.sendMessage = async ({ type }) => type === 'sesame:connect'
+          ? { state: 'unavailable', diagnostic: { code: document.body.dataset.unlocked ? 'pairing-required' : 'pairing-locked' } }
+          : type === 'sesame:inspect-surfaces' ? { state: 'checked', purpose: 'registration' }
+          : type === 'sesame:save-state' ? { armed: true } : {}
+        const open = chrome.runtime.openOptionsPage.bind(chrome.runtime)
+        chrome.runtime.openOptionsPage = async () => {
+          if (!document.body.dataset.tried) {
+            document.body.dataset.tried = 'yes'
+            throw new Error('Options unavailable')
+          }
+          await open()
+        }
+      })
+      await popup.goto(`${base}/popup.html`)
+      await expect.poll(() => popup.getByRole('button', { name: 'Unlock Sesame', exact: true }).count()).toBe(1)
+      const open = popup.getByRole('button', { name: 'Open pairing settings' })
+      expect(await open.count()).toBe(0)
+      await popup.evaluate(() => { document.body.dataset.unlocked = 'yes' })
+      await recheckPopup(popup)
+      expect(await open.count()).toBe(1)
+      expect(await popup.getByText('Show Sesame on login fields').count()).toBe(0)
+      expect(await popup.getByText("This browser isn't paired").count()).toBe(1)
+      expect(await popup.getByRole('button', { name: /Fill login|Save this login|Create password|Unlock Sesame/ }).count()).toBe(0)
+      expect(await popup.evaluate(() => document.body.dataset.tried)).toBeUndefined()
+      await open.click()
+      await popup.getByText('Open Sesame from your browser extensions menu and choose Options.').waitFor({ timeout: 2000 })
+      await open.click()
+      await expect.poll(() => context.pages().some(page => page.url() === `${base}/options.html`)).toBe(true)
+      const options = context.pages().find(page => page.url() === `${base}/options.html`)!
+      try {
+        await options.getByRole('button', { name: 'Pair with desktop' }).waitFor({ timeout: 5000 })
+        expect(await options.getByRole('button', { name: 'Codes match' }).count()).toBe(0)
+      } finally {
+        await options.close()
+      }
+    } finally {
+      await popup.close()
+    }
+  })
+
+  it('shows an existing pairing in settings and rechecks it on return', async () => {
+    const options = await context.newPage()
+    try {
+      await options.addInitScript(() => {
+        const runtime = chrome.runtime as unknown as { sendMessage: () => Promise<unknown> }
+        runtime.sendMessage = async () => document.body.dataset.revoked
+          ? { state: 'unavailable', diagnostic: { code: 'pairing-unconfirmed' } }
+          : { state: 'ready' }
+      })
+      await options.goto(`chrome-extension://${new URL(worker.url()).host}/options.html`)
+      const paired = options.getByText('This profile is paired.', { exact: true })
+      await expect.poll(() => paired.count()).toBe(1)
+      expect(await options.getByRole('button', { name: 'Pair again' }).count()).toBe(1)
+      await options.evaluate(() => {
+        document.body.dataset.revoked = 'yes'
+        window.dispatchEvent(new Event('focus'))
+      })
+      await expect.poll(() => paired.count()).toBe(0)
+      expect(await options.getByRole('button', { name: 'Pair with desktop' }).count()).toBe(1)
+      expect(await options.getByText('Connected', { exact: true }).count()).toBe(0)
+      await options.evaluate(() => {
+        chrome.runtime.connectNative = () => { throw new Error('Desktop closed') }
+      })
+      await options.getByRole('button', { name: 'Pair with desktop' }).click()
+      await options.getByText(/Could not pair/).waitFor({ timeout: 2000 })
+      await options.evaluate(() => { delete document.body.dataset.revoked })
+      await options.getByRole('button', { name: 'Check again' }).click()
+      await expect.poll(() => paired.count()).toBe(1)
+      expect(await options.getByText(/Could not pair/).count()).toBe(0)
+    } finally {
+      await options.close()
+    }
+  })
 
   it('opens pairing settings only on request and rechecks when setup regains focus', async () => {
     const setup = await context.newPage()
@@ -2687,6 +2997,178 @@ describe('extension browser suite', () => {
     }
   })
 
+  it('gives a waiting fill the whole row without changing the size of the popup', async () => {
+    const popup = await openReadyPopup(new URL(worker.url()).host, 42, 'https://example.test/checkout')
+    try {
+      await popup.evaluate(() => {
+        const runtime = chrome.runtime as unknown as {
+          sendMessage: (message: { type: string }) => Promise<unknown>
+          connect: () => unknown
+        }
+        const connected = runtime.sendMessage
+        runtime.sendMessage = async (message) => message.type === 'sesame:inspect-surfaces'
+          ? {
+              state: 'checked',
+              purpose: 'login',
+              login: { state: 'ready', hasUsernameField: true, hasPasswordField: true },
+              identity: { state: 'ready', fields: ['email', 'phone'] },
+              card: { state: 'ready', fields: ['number', 'csc'] },
+              oneTimeCode: { state: 'ready', kind: 'single' },
+            }
+          : message.type === 'sesame:connect' ? connected(message) : {}
+        runtime.connect = () => ({
+          onMessage: { addListener: (answer: (message: unknown) => void) => Object.assign(globalThis, { approve: () => answer({ ok: true }) }) },
+          onDisconnect: { addListener: () => undefined },
+          postMessage: () => undefined,
+          disconnect: () => undefined,
+        })
+      })
+      await recheckPopup(popup)
+      const card = popup.getByRole('button', { name: 'Fill card', exact: true })
+      const height = () => popup.evaluate(() => document.body.getBoundingClientRect().height)
+      await popup.evaluate(() => Promise.all(document.getAnimations().map((motion) => motion.finished)))
+      const row = await popup.locator('.more').boundingBox()
+      const before = await height()
+      await card.click()
+      const waiting = popup.locator('.more .btn.busy')
+      await expect.poll(() => waiting.count()).toBe(1)
+      expect(await waiting.boundingBox()).toEqual(row)
+      expect(await height()).toBe(before)
+      await popup.evaluate(() => (globalThis as unknown as { approve: () => void }).approve())
+      const note = popup.locator('.more .fill-feedback')
+      await expect.poll(() => note.count()).toBe(1)
+      expect(await note.boundingBox()).toEqual(await card.boundingBox())
+      expect(await popup.locator('.more .btn').count()).toBe(3)
+      expect(await height()).toBe(before)
+      await popup.emulateMedia({ reducedMotion: 'reduce' })
+      await popup.getByRole('button', { name: 'Fill identity', exact: true }).click()
+      await expect.poll(() => waiting.count()).toBe(1)
+      await popup.evaluate(() => (globalThis as unknown as { approve: () => void }).approve())
+      await expect.poll(() => note.allInnerTexts()).toEqual([expect.stringContaining('Identity filled')])
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      const strength = () => note.evaluate((element) => getComputedStyle(element).opacity)
+      expect(await strength()).toBe('1')
+      await expect.poll(strength, { timeout: 5000 }).toBe('0')
+    } finally {
+      await popup.close()
+    }
+  }, 20_000)
+
+  it.each(['Fill card', 'Fill code', 'Check desktop connection and page again'])('does not play the note of a filled identity again after %s', async (next) => {
+    const popup = await openReadyPopup(new URL(worker.url()).host, 42, 'https://example.test/checkout')
+    try {
+      await popup.evaluate(() => {
+        const runtime = chrome.runtime as unknown as {
+          sendMessage: (message: { type: string }) => Promise<unknown>
+          connect: (options: { name: string }) => unknown
+        }
+        const connected = runtime.sendMessage
+        runtime.sendMessage = async (message) => message.type === 'sesame:inspect-surfaces'
+          ? {
+              state: 'checked',
+              purpose: 'login',
+              login: { state: 'ready', hasUsernameField: true, hasPasswordField: true },
+              identity: { state: 'ready', fields: ['email', 'phone'] },
+              card: { state: 'ready', fields: ['number', 'csc'] },
+              oneTimeCode: { state: 'ready', kind: 'single' },
+            }
+          : message.type === 'sesame:connect' ? connected(message) : {}
+        runtime.connect = ({ name }) => ({
+          onMessage: {
+            addListener: (answer: (message: unknown) => void) => {
+              if (name === 'sesame:identity-fill') setTimeout(() => answer({ ok: true }), 0)
+            },
+          },
+          onDisconnect: { addListener: () => undefined },
+          postMessage: () => undefined,
+          disconnect: () => undefined,
+        })
+      })
+      await recheckPopup(popup)
+      const notes = popup.locator('.more .fill-feedback')
+      await popup.getByRole('button', { name: 'Fill identity', exact: true }).click()
+      await expect.poll(() => notes.allInnerTexts()).toEqual([expect.stringContaining('Identity filled')])
+      await popup.getByRole('button', { name: next, exact: true }).click()
+      await expect.poll(() => notes.count()).toBe(0)
+      await popup.locator('.more').waitFor()
+      expect(await notes.count()).toBe(0)
+    } finally {
+      await popup.close()
+    }
+  })
+
+  it.each(['popup', 'options', 'onboarding'])('keeps the logo still when the %s page opens', async (page) => {
+    const opened = await context.newPage()
+    try {
+      await opened.goto(`chrome-extension://${new URL(worker.url()).host}/${page}.html`)
+      await opened.locator('.mark').first().waitFor()
+      expect(await opened.locator('.mark').first().evaluate((mark) => mark.getAnimations({ subtree: true }).length)).toBe(0)
+    } finally {
+      await opened.close()
+    }
+  })
+
+  it('turns only the refresh icon during a check', async () => {
+    const popup = await openReadyPopup(new URL(worker.url()).host, 42, 'https://example.test/account')
+    try {
+      await popup.evaluate(() => Promise.all(document.getAnimations().map((motion) => motion.finished)))
+      await popup.evaluate(() => {
+        const runtime = chrome.runtime as unknown as { sendMessage: () => Promise<unknown> }
+        runtime.sendMessage = () => new Promise(() => undefined)
+      })
+      await popup.getByRole('button', { name: 'Check desktop connection and page again', exact: true }).click()
+      const turning = () => popup.evaluate(() => document.getAnimations()
+        .filter((motion) => motion.playState === 'running')
+        .map((motion) => (motion.effect as KeyframeEffect).target)
+        .filter((element) => element?.closest('header') && element.tagName === 'svg')
+        .map((element) => element!.parentElement!.getAttribute('title') ?? element!.parentElement!.className))
+      await expect.poll(turning).toEqual(['Check again'])
+    } finally {
+      await popup.close()
+    }
+  })
+
+  it.each([
+    ['registration', 'Create password', 'Open Sesame and create password'],
+    ['login', 'Fill login', 'Open Sesame and fill login'],
+  ])('says what a second %s request waits for once Sesame is open', async (purpose, ready, offline) => {
+    const popup = await openReadyPopup(new URL(worker.url()).host, 42, 'https://example.test/account')
+    try {
+      await popup.evaluate((kind) => {
+        const runtime = chrome.runtime as unknown as {
+          sendMessage: (message: { type: string }) => Promise<unknown>
+          connect: () => unknown
+        }
+        let state = 'desktop-offline'
+        runtime.sendMessage = async ({ type }) => type === 'sesame:inspect-surfaces'
+          ? { state: 'checked', purpose: kind, login: { state: 'ready', hasUsernameField: true, hasPasswordField: true } }
+          : type === 'sesame:connect' ? { state, diagnostic: { code: 'connected' } } : {}
+        runtime.connect = () => ({
+          onMessage: {
+            addListener: (answer: (message: unknown) => void) => Object.assign(globalThis, {
+              decline: () => {
+                state = 'ready'
+                answer({ state: 'unavailable', code: 'approval-declined' })
+              },
+            }),
+          },
+          onDisconnect: { addListener: () => undefined },
+          postMessage: () => undefined,
+          disconnect: () => undefined,
+        })
+      }, purpose)
+      await recheckPopup(popup)
+      const waiting = popup.locator('.btn.busy')
+      await popup.getByRole('button', { name: offline, exact: true }).click()
+      await expect.poll(() => waiting.allInnerTexts()).toEqual(['Opening Sesame…'])
+      await popup.evaluate(() => (globalThis as unknown as { decline: () => void }).decline())
+      await popup.getByRole('button', { name: ready, exact: true }).click()
+      await expect.poll(() => waiting.allInnerTexts()).toEqual(['Waiting for approval…'])
+    } finally {
+      await popup.close()
+    }
+  })
+
   it('reports a desktop decline when the fill approval is cancelled', async () => {
     const extensionId = new URL(worker.url()).host
     const current = await openFixture('/login')
@@ -2701,6 +3183,10 @@ describe('extension browser suite', () => {
       const fill = popup.getByRole('button', { name: 'Fill login', exact: true })
       await fill.click()
       await expect.poll(() => popup.locator('main').innerText()).toContain('Filled!')
+      const strength = () => popup.locator('.fill-feedback').evaluate((note) => getComputedStyle(note).opacity)
+      expect(await fill.evaluate((button) => button.matches(':hover'))).toBe(true)
+      expect(await strength()).toBe('1')
+      await expect.poll(strength, { timeout: 5000 }).toBe('0')
       await recheckPopup(popup)
       expect(await popup.locator('main').innerText()).toContain('Filled!')
       await fill.click()
@@ -2833,7 +3319,7 @@ describe('extension browser suite', () => {
       await expect.poll(
         async () => popup.evaluate(() => document.body.innerText),
         { timeout: 10000 },
-      ).toMatch(/Desktop disconnected/)
+      ).toContain('The fill was interrupted. Check the form, then try again.')
     } finally {
       if (!popup.isClosed()) await popup.close()
       await worker.evaluate(() => {
@@ -2886,7 +3372,7 @@ describe('extension browser suite', () => {
       expect(await callBridge(current, 'sesameShowFillStatus', success)).toBe(false)
       await writeLogin(current)
       expect(await callBridge(current, 'sesameShowFillStatus', success)).toBe(true)
-      expect(await confirmationMotion(current)).toEqual({ text: 'Filled!', fade: [], check: 'none', opacity: '1' })
+      expect(await confirmationMotion(current)).toEqual({ text: 'Filled!', motions: [], fade: [], check: 'none', opacity: '1' })
       await current.locator('[id^="sesame-overlay-"]').waitFor({ state: 'hidden', timeout: 4000 })
       expect(await callBridge(current, 'sesameShowFillStatus', { state: 'unavailable', code: 'cancelled' })).toBe(false)
     } finally {
@@ -3080,6 +3566,7 @@ describe('extension browser suite', () => {
       expect(prompt.x + prompt.width).toBeLessThanOrEqual(352)
       await current.locator('#signin').evaluate(button => { button.style.width = '100%' })
       await host.waitFor({ state: 'hidden', timeout: 1500 })
+      expect(await computedStyle(current, 'BUTTON', 'visibility')).toBe('hidden')
       expect(await callBridge(current, 'sesameShowFillStatus', { state: 'unavailable', code: 'cancelled' })).toBe(false)
       await current.setViewportSize({ width: 900, height: 240 })
       await host.waitFor({ timeout: 1500 })
@@ -3099,6 +3586,7 @@ describe('extension browser suite', () => {
       await host.waitFor()
       await writeLogin(current)
       expect(await callBridge(current, 'sesameShowFillStatus', { state: 'filled', matchKind: 'exact' })).toBe(true)
+      expect(await computedStyle(current, 'BUTTON', 'pointer-events')).toBe('none')
       const notice = await host.boundingBox()
       const submit = await current.locator('#signin').boundingBox()
       expect(notice!.y).toBeGreaterThanOrEqual(submit!.y + submit!.height)
@@ -3346,6 +3834,21 @@ describe('extension browser suite', () => {
     }
   }, 30000)
 
+  it('keeps every sign-up control in reading order inside the prompt', async () => {
+    const current = await openFreshFixture('/registration')
+    await current.evaluate(() => (document.getElementById('password') as HTMLInputElement).focus())
+    await waitForReleaseEnabled(current, 'Create password with Sesame')
+    await writeClosedShadowText(current, 'Create password with Sesame', 'Open Sesame and create password')
+    const boxes = await promptControlBoxes(current)
+    expect(boxes.map(({ name }) => name)).toEqual(['BUTTON', 'BUTTON', 'SELECT', 'BUTTON'])
+    const [create, close, format, identity] = boxes
+    expect(close.left).toBeGreaterThan(create.right)
+    expect(Math.abs((close.top + close.bottom) - (create.top + create.bottom))).toBeLessThan(4)
+    expect(format.top).toBeGreaterThan(create.bottom)
+    expect(Math.abs(identity.top - format.top)).toBeLessThan(1)
+    expect(identity.left).toBeGreaterThan(format.right)
+  }, 30000)
+
   it('creates a password at the format chosen from the inline control', async () => {
     const current = await openFreshFixture('/registration')
     await current.evaluate(() => (document.getElementById('password') as HTMLInputElement).focus())
@@ -3398,7 +3901,7 @@ describe('extension browser suite', () => {
     await expect.poll(
       async () => current.evaluate(() => {
         const host = document.querySelector('[id^="sesame-overlay-"]') as HTMLElement | null
-        return host !== null && host.style.display === 'block'
+        return host !== null && getComputedStyle(host).display === 'block'
       }),
       { timeout: 5000 },
     ).toBe(true)
@@ -3651,14 +4154,14 @@ describe('extension browser suite', () => {
         const reply = await chrome.runtime.sendNativeMessage('app.usesesame.browser', {
           type: 'capabilities', version: 9, requestId,
         })
-        return { matched: reply.requestId === requestId, installed: reply.installed, available: reply.desktopAvailable }
+        return { matched: reply.requestId === requestId, installed: reply.installed, available: reply.desktopAvailable, locked: reply.locked }
       })
       expect(status).toMatchObject({ matched: true, installed: true })
       expect(typeof status.available).toBe('boolean')
       if (nativeHostExpectsDesktop) expect(status.available).toBe(true)
       const result = await popup.evaluate(async () => chrome.runtime.sendMessage({ type: 'sesame:connect', force: true }))
       expect(result?.state).not.toBe('ready')
-      expect(result?.diagnostic?.code).toBe(status.available ? 'pairing-required' : 'desktop-unavailable')
+      expect(result?.diagnostic?.code).toBe(!status.available ? 'desktop-unavailable' : status.locked ? 'pairing-locked' : 'pairing-required')
     } finally {
       if (!popup.isClosed()) await popup.close()
     }

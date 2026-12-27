@@ -6,6 +6,7 @@
   import { SESAME_LINKS } from '../shared/links'
   import { desktopStateFromResponse, needsPairing, onboardingView, setupSteps, type DesktopState, type PermissionState } from './readiness'
   import Icon from '../shared/Icon.svelte'
+  import Mark from '../shared/Mark.svelte'
 
   let permission: PermissionState = 'not-granted'
   let desktop: DesktopState = { status: 'checking' }
@@ -150,23 +151,23 @@
   }
 </script>
 
-<main>
-  <div class="card">
-    <div class="brand">
-      <img class="logo" src="icons/48x48.png" alt="" />
-      <span>Sesame</span>
-    </div>
+<div class="hall">
+  <main class="door" class:open={view.ready}>
+    {#each [4, 3, 2, 1] as step (step)}<span class="step step-{step}" aria-hidden="true"></span>{/each}
+    <span class="face" aria-hidden="true"></span>
 
-    <section aria-live="polite">
-      <h1>{view.headline}</h1>
-      <p class="lead">{activationFailed && desktop.status === 'ready' ? 'Sesame could not start the login button.' : view.lead}</p>
+    <div class="key"><Mark size={66} /></div>
+
+    <section class="intro" aria-live="polite">
+      <h1 class="title">{view.headline}</h1>
+      <p>{activationFailed && desktop.status === 'ready' ? 'Sesame could not start the login button.' : view.lead}</p>
     </section>
 
     <ol class="steps">
       {#each steps as step, index (step.title)}
         <li class={step.state}>
-          <span class="marker">{#if step.state === 'done'}<Icon name="check" size={14} />{:else}{index + 1}{/if}</span>
-          <div>
+          <span class="marker">{#if step.state === 'done'}<Icon name="check" size={16} drawn />{:else if index === 0 && desktop.status === 'checking'}<span class="spinner"></span>{:else}{index + 1}{/if}</span>
+          <div class="copy">
             <strong>{step.title}</strong>
             {#if index === 1 && activationFailed && step.state === 'current'}
               <p>Website access is on. You can still fill from the toolbar.</p>
@@ -176,27 +177,27 @@
             {#if step.state === 'current' && index === 0 && view.connection && view.showConnectionAction}
               <div class="actions">
                 {#if pairingRequired}
-                  <button class="primary" type="button" disabled={opening || checking} on:click={openPairingSettings}>Open pairing settings</button>
+                  <button class="btn primary" type="button" disabled={opening || checking} on:click={openPairingSettings}>Open pairing settings</button>
                 {:else if view.connection.action === 'install' || view.connection.action === 'update'}
-                  <a class="primary" href={DESKTOP_RELEASES_URL} target="_blank" rel="noopener noreferrer">{view.connection.actionLabel}</a>
+                  <a class="btn primary" href={DESKTOP_RELEASES_URL} target="_blank" rel="noopener noreferrer">{view.connection.actionLabel}</a>
                 {:else if view.connection.action === 'open-desktop'}
-                  <button class="primary" type="button" disabled={opening} on:click={openDesktop}>
+                  <button class="btn primary" type="button" disabled={opening} on:click={openDesktop}>
                     {opening ? 'Opening…' : view.connection.actionLabel}
                   </button>
                 {/if}
-                <button class="secondary" type="button" disabled={checking} on:click={retry}>
+                <button class="btn" type="button" disabled={checking} on:click={retry}>
                   {checking ? 'Checking…' : 'Check again'}
                 </button>
                 {#if !pairingRequired && view.connection.action !== 'install' && view.connection.action !== 'update'}
-                  <a class="quiet" href={DESKTOP_RELEASES_URL} target="_blank" rel="noopener noreferrer">Download Sesame</a>
+                  <a class="btn quiet" href={DESKTOP_RELEASES_URL} target="_blank" rel="noopener noreferrer">Download Sesame</a>
                 {/if}
               </div>
             {:else if step.state === 'current' && index === 1}
               <div class="actions">
-                <button class="primary" type="button" disabled={working} on:click={enableEverywhere}>
+                <button class="btn primary" type="button" disabled={working} on:click={enableEverywhere}>
                   {working ? 'Waiting for the browser…' : activationFailed ? 'Try again' : 'Enable on websites'}
                 </button>
-                <button class="quiet" type="button" on:click={finish}>Not now</button>
+                <button class="btn quiet" type="button" on:click={finish}>Not now</button>
               </div>
             {/if}
           </div>
@@ -204,95 +205,76 @@
       {/each}
     </ol>
 
-    {#if view.ready}
-      <p class="note">Sesame reads a new password only when you choose Save this login.</p>
-      <div class="actions">
-        <button class="primary" type="button" on:click={finish}>Close this tab</button>
-      </div>
-      <details class="shortcut">
-        <summary>Keyboard shortcuts</summary>
-        <Shortcuts />
-      </details>
-    {:else if view.showConnectionAction}
-      <button class="quiet" type="button" on:click={finish}>Not now</button>
-    {/if}
+    {#if status}{#key status}<p class="status" role="status">{status}</p>{/key}{/if}
 
-    {#if status}<p class="status" role="status">{status}</p>{/if}
-    <p class="help"><a href={SESAME_LINKS.support} target="_blank" rel="noopener noreferrer">Get support</a> <a href={SESAME_LINKS.privacy} target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
-  </div>
-</main>
+    {#if view.ready}
+      <div class="finish">
+        <button class="btn primary" type="button" on:click={finish}>Close this tab</button>
+        <p>Sesame reads a new password only when you choose Save this login.</p>
+        <details>
+          <summary><Icon name="chevron" size={16} />Keyboard shortcuts</summary>
+          <Shortcuts />
+        </details>
+      </div>
+    {:else if view.showConnectionAction}
+      <button class="btn quiet later" type="button" on:click={finish}>Not now</button>
+    {/if}
+  </main>
+
+  <p class="help on-frame"><a href={SESAME_LINKS.support} target="_blank" rel="noopener noreferrer">Get support</a> <a href={SESAME_LINKS.privacy} target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
+</div>
 
 <style>
-  :global(html), :global(body) { height: 100%; }
-  main {
-    box-sizing: border-box;
-    display: flex;
-    flex-direction: column;
-    min-height: 100vh;
-    padding: 6vh 24px;
-  }
-  .card {
-    box-sizing: border-box;
-    width: 100%;
-    max-width: 560px;
-    margin: auto;
-    padding: var(--space-6);
-    border: 0;
-    border-radius: var(--radius-2xl);
-    background: var(--helper-panel);
-    box-shadow: var(--shadow-raised);
-  }
-  .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 26px; color: var(--text-2); font-weight: var(--weight-bold); }
-  .logo { width: 30px; height: 30px; }
-  h1 { margin: 0; color: var(--helper-heading); font-size: var(--type-6); font-weight: var(--weight-bold); letter-spacing: -.03em; line-height: 1.18; }
-  .lead { margin: 14px 0 0; color: var(--text-muted); font-size: var(--type-3); line-height: 1.55; }
-  .steps { display: grid; gap: var(--space-4); margin: 28px 0 0; padding: 0; list-style: none; }
-  .steps li { display: flex; align-items: flex-start; gap: var(--space-3); transition: opacity .2s ease; }
-  .steps li.waiting .marker, .steps li.waiting strong, .steps li.waiting p { color: var(--text-muted); }
-  .steps strong { color: var(--helper-heading); font-size: var(--type-3); font-weight: var(--weight-medium); }
-  .steps p { margin: 1px 0 0; color: var(--text-muted); font-size: var(--type-2); line-height: 1.45; }
-  .marker { display: grid; flex: none; width: 24px; height: 24px; place-items: center; border-radius: 50%; border: 1px solid var(--border-strong); color: var(--text-2); font-size: var(--type-1); font-weight: var(--weight-bold); transition: background-color .2s ease, color .2s ease; }
-  .steps li.current .marker { border-color: currentColor; color: var(--accent-link); }
-  .steps li.done .marker { border-color: transparent; color: var(--on-accent); background: var(--accent); }
-  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-3); }
-  button, a.primary {
-    display: inline-flex;
-    min-height: var(--control-h-lg);
-    align-items: center;
-    justify-content: center;
-    gap: var(--control-gap);
-    border: 1px solid transparent;
-    border-radius: var(--control-radius);
-    padding: 0 var(--control-px-lg);
-    font-family: var(--font-ui);
-    font-size: var(--type-2);
-    font-weight: var(--control-weight);
-    cursor: pointer;
-    transition: var(--control-transition);
-  }
-  button:active, a.primary:active { transform: var(--control-press); }
-  button:disabled:active { transform: none; }
-  a.primary { text-decoration: none; }
-  .primary { color: var(--helper-action-text); background: var(--helper-action); box-shadow: none; }
-  .primary:hover { background: var(--gold); }
-  .primary:active { background: var(--gold); box-shadow: var(--button-shadow-pressed); }
-  .secondary { border-color: var(--button-secondary-border); color: var(--helper-heading); background: var(--button-secondary-bg); box-shadow: var(--button-secondary-shadow); }
-  .secondary:hover { background: var(--button-secondary-hover-bg); }
-  button:disabled { cursor: wait; opacity: var(--control-disabled); }
-  .note, .status, .shortcut { color: var(--text-muted); font-size: var(--type-2); line-height: 1.5; }
-  .note { margin: 24px 0 0; }
-  .quiet { margin-top: var(--space-5); border-color: transparent; padding: 0; min-height: 0; color: var(--text-muted); background: none; text-decoration: underline; }
-  .actions .quiet { margin-top: 0; }
-  .quiet:hover { color: var(--helper-heading); }
-  a.quiet { font-size: var(--type-2); font-weight: var(--control-weight); }
-  .status { margin-top: 12px; }
-  .shortcut { margin-top: var(--space-4); }
-  summary { cursor: pointer; }
-  .help { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: var(--space-5) 0 0; color: var(--text-muted); font-size: var(--type-2); }
-  .help a { color: var(--accent-link); font-weight: var(--weight-medium); }
+  .hall { --arch: 15rem; display: flex; min-height: 100vh; flex-direction: column; align-items: center; overflow: hidden; padding: 4rem var(--space-4) var(--space-4); background: var(--hall); }
+  .door { position: relative; width: min(100%, 30rem); margin: auto; padding: 3rem 2.75rem 2.25rem; }
+  .door > :not(.step, .face) { position: relative; animation: door-in var(--t-in) var(--glide) both; }
+  .step, .face { position: absolute; pointer-events: none; }
+  .face { inset: 0; border-radius: var(--arch) var(--arch) 1.875rem 1.875rem; background: var(--surface); box-shadow: 0 1.125rem 2.5rem -1rem rgba(0, 0, 0, .4); animation: door-in var(--t-in) var(--glide) both; }
+  .step { inset: calc(var(--out) * -1); border-radius: calc(var(--arch) + var(--out)) calc(var(--arch) + var(--out)) calc(1.875rem + var(--out)) calc(1.875rem + var(--out)); animation: step-in .8s var(--glide) both; }
+  .step-1 { --out: 2.875rem; background: var(--step-1); }
+  .step-2 { --out: 6.375rem; background: var(--step-2); animation-delay: .04s; }
+  .step-3 { --out: 10.625rem; background: var(--step-3); animation-delay: .08s; }
+  .step-4 { --out: 15.75rem; background: var(--step-4); animation-delay: .12s; }
+
+  .key { display: grid; place-items: center; }
+  .key :global(.mark) { border-radius: var(--radius-pill); }
+  .intro { margin-top: 1.25rem; text-align: center; }
+  h1 { font-size: 2.125rem; line-height: 1.14; }
+  .intro p { max-width: 24rem; margin: .625rem auto 0; color: var(--text-2); text-wrap: balance; }
+
+  .steps { display: grid; margin-top: 1.75rem; }
+  .steps li { display: flex; gap: .875rem; padding: .875rem 0; }
+  .steps li + li { border-top: 1px solid var(--border-soft); }
+  .marker { display: grid; width: 1.625rem; height: 1.625rem; flex: none; place-items: center; border-radius: 50%; color: var(--text-2); background: var(--soft); font-size: var(--type-2); font-weight: var(--weight-bold); transition: background-color var(--t-mid) ease, color var(--t-mid) ease; }
+  .current .marker { color: var(--gold-ink); background: var(--gold); }
+  .done .marker { color: var(--on-accent); background: var(--accent); }
+  .copy { min-width: 0; flex: 1; padding-top: .1875rem; }
+  strong { font-weight: var(--weight-bold); }
+  .waiting strong { color: var(--text-muted); font-weight: var(--weight-medium); }
+  .copy p { margin-top: .1875rem; color: var(--text-muted); font-size: var(--type-2); line-height: 1.5; }
+  .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: .875rem; }
+
+  .status { margin-top: .5rem; border-radius: var(--radius-lg); padding: .625rem .875rem; color: var(--text-2); background: var(--soft); text-align: center; }
+  .finish { display: grid; gap: .875rem; margin-top: .75rem; }
+  .finish .btn { min-height: 3.125rem; border-radius: .875rem; font-size: 1rem; }
+  .finish p { color: var(--text-muted); font-size: var(--type-2); text-align: center; text-wrap: balance; }
+  .finish summary { margin: 0 auto; }
+  .later { display: flex; margin: .5rem auto 0; }
+
+  .help { position: relative; display: flex; gap: var(--space-5); padding: 2.5rem 0 .5rem; font-size: var(--type-2); }
+  .help a { border-radius: .25rem; color: var(--stage-ink); text-decoration: none; }
+  .help a:hover { text-decoration: underline; text-underline-offset: .1875rem; }
+
+  @keyframes door-in { from { transform: translateY(1.25rem); } }
+  @keyframes step-in { from { transform: scale(.94); } }
+
   @media (max-width: 600px) {
-    main { padding: var(--space-2); }
-    .card { padding: var(--space-4); }
-    h1 { font-size: var(--type-5); }
+    .hall { --arch: 9rem; padding: 2.5rem .75rem .75rem; }
+    .door { padding: 2.25rem 1.25rem 1.5rem; }
+    h1 { font-size: 1.75rem; }
+    .step-1 { --out: 1.5rem; }
+    .step-2 { --out: 3.5rem; }
+    .step-3 { --out: 6rem; }
+    .step-4 { --out: 9rem; }
   }
 </style>

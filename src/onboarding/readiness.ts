@@ -30,7 +30,7 @@ export function desktopStateFromResponse(response: unknown): DesktopState {
 }
 
 export function needsPairing(desktop: DesktopState): boolean {
-  return desktop.status === 'blocked' && desktop.code === 'pairing-required'
+  return desktop.status === 'blocked' && presentConnection(desktop.code).action === 'pair'
 }
 
 export function onboardingView(permission: PermissionState, desktop: DesktopState): OnboardingView {
@@ -107,7 +107,6 @@ export function setupSteps(permission: PermissionState, desktop: DesktopState): 
 function desktopStepDetail(desktop: DesktopState): string {
   if (desktop.status === 'checking') return 'Looking for the desktop app.'
   if (desktop.status === 'ready') return ''
-  if (needsPairing(desktop)) return 'Unlock Sesame on this computer. For a new profile, go to Settings, choose Browser, then Pair browser.'
   const connection = presentConnection(desktop.code)
   return connection.action === 'install' ? `Download and install Sesame, then open it once. ${SANDBOXED_BROWSER_NOTE}` : connection.message || connection.title
 }

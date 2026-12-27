@@ -1,0 +1,8 @@
+summary { display: flex; width: fit-content; min-height: 1.875rem; align-items: center; gap: .375rem; border-radius: var(--radius-md); color: var(--text-2); font-weight: var(--weight-medium); list-style: none; user-select: none; cursor: pointer; transition: color var(--t-fast) ease; }
+summary::-webkit-details-marker { display: none; }
+summary:hover { color: var(--text); }
+summary > svg { flex: none; margin-left: -.1875rem; transition: transform var(--t-mid) var(--ease-out); }
+details[open] > summary > svg { transform: rotate(90deg); }
+details { interpolate-size: allow-keywords; }
+details::details-content { block-size: 0; overflow: clip; opacity: 0; transition: block-size .3s var(--glide), opacity .2s ease, content-visibility .3s allow-discrete; }
+details[open]::details-content { block-size: auto; opacity: 1; }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createPopupResultRelay, type PopupResultDeps } from '../../src/background/popup-result'
+import { createPopupResultRelay, deliverFieldResult, type PopupResultDeps } from '../../src/background/popup-result'
 import type { PublicFillResult } from '../../src/background/fill-result'
 
 const pageOrigin = 'https://example.test'
@@ -43,7 +43,7 @@ describe('popup fill results', () => {
 
     await expect(deliver(lookalikeResult, lookalikeResult)).resolves.toBe('page')
     expect(port.postMessage).not.toHaveBeenCalled()
-    expect(relayDeps.showStatus).toHaveBeenCalledWith(7, lookalikeResult)
+    expect(relayDeps.showStatus).toHaveBeenCalledWith(7, lookalikeResult, pageOrigin)
   })
 
   it('falls back to the page when the closed port throws', async () => {
@@ -54,7 +54,7 @@ describe('popup fill results', () => {
     const filled: PublicFillResult = { state: 'filled', usernameFilled: true, passwordFilled: true, matchKind: 'exact' }
 
     await expect(deliver(filled, filled)).resolves.toBe('page')
-    expect(relayDeps.showStatus).toHaveBeenCalledWith(7, filled)
+    expect(relayDeps.showStatus).toHaveBeenCalledWith(7, filled, pageOrigin)
   })
 
   it('binds the status to the tab the popup was opened on, not the tab active later', async () => {
@@ -68,7 +68,7 @@ describe('popup fill results', () => {
 
     await deliver(lookalikeResult, lookalikeResult)
     expect(queryActiveTab).toHaveBeenCalledTimes(1)
-    expect(relayDeps.showStatus).toHaveBeenCalledWith(7, lookalikeResult)
+    expect(relayDeps.showStatus).toHaveBeenCalledWith(7, lookalikeResult, pageOrigin)
   })
 
   it('drops the status when the tab moved to another site', async () => {
@@ -114,4 +114,33 @@ describe('popup fill results', () => {
 
     await expect(deliver(lookalikeResult, lookalikeResult)).resolves.toBe('dropped')
   })
+})
+
+it('does not report a status as shown when both the prompt and toolbar refused it', async () => {
+  const port = fakePort()
+  const deliver = createPopupResultRelay(port, deps({ showStatus: vi.fn().mockResolvedValue(false) }))
+  port.closePopup()
+  await expect(deliver(lookalikeResult, lookalikeResult)).resolves.toBe('dropped')
+})
+
+it.each(['card', 'identity', 'totp'] as const)('relays a late %s failure without exposing extra fields', async surface => {
+  const port = fakePort()
+  const relayDeps = deps()
+  const deliver = createPopupResultRelay(port, relayDeps)
+  port.closePopup()
+  const result = { ok: false as const, code: 'no-match', username: 'mira@harbour.example' }
+  await expect(deliverFieldResult(deliver, surface, Promise.resolve(result))).resolves.toBe('page')
+  expect(relayDeps.showStatus).toHaveBeenCalledWith(7, { state: 'unavailable', code: 'no-match', surface }, pageOrigin)
+})
+
+it('keeps a successful field reply in the popup and drops it after the popup closes', async () => {
+  const port = fakePort()
+  const relayDeps = deps()
+  const deliver = createPopupResultRelay(port, relayDeps)
+  const result = { ok: true as const, filledFields: ['email'] }
+  await expect(deliverFieldResult(deliver, 'identity', Promise.resolve(result))).resolves.toBe('popup')
+  expect(port.postMessage).toHaveBeenCalledWith(result)
+  port.closePopup()
+  await expect(deliverFieldResult(deliver, 'identity', Promise.resolve(result))).resolves.toBe('dropped')
+  expect(relayDeps.showStatus).not.toHaveBeenCalled()
 })
