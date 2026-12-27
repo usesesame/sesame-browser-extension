@@ -174,7 +174,7 @@ function headingTargets(groups: Map<Owner, Group>) {
     if (group.controls.every((control) => control.type === 'search')) continue
     if (group.owner instanceof Element) {
       const ids = attribute(group.owner, 'aria-labelledby')
-      const root = group.controls[0].getRootNode()
+      const root = Node.prototype.getRootNode.call(group.owner)
       if (ids && (root instanceof Document || root instanceof ShadowRoot)) {
         for (const id of new Set(ids.split(/\s+/))) {
           const label = root.getElementById(id)

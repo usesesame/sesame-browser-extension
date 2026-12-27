@@ -66,6 +66,11 @@ export const formIntent: FormCase[] = [
     `<section><h2 id="account">Sign in</h2></section>
       <account-box><template shadowrootmode="open"><form aria-labelledby="account">${email}<button>Submit</button></form></template></account-box>`,
     ['identity']),
+  emailFirst('a form label for a component email in a separate section', 'en',
+    `<section><h2 id="account">Sign in</h2></section>
+      <section><form aria-labelledby="account">
+        <email-field><template shadowrootmode="open">${email}</template></email-field>
+        <button>Submit</button></form></section>`),
   emailFirst('seven language options and Continue before a hidden submit', 'en',
     `<form>${email}${languageButtons.slice(0, 7).join('')}
       <button type="button">Continue</button><button hidden>Submit</button></form>`),
