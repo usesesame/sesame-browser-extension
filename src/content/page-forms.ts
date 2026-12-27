@@ -183,7 +183,10 @@ function headingTargets(groups: Map<Owner, Group>) {
 function headingGroup(heading: HTMLElement, targets: Map<Node, Group | null>) {
   const parent = composedParentNode(heading)
   for (let node = parent; node; node = composedParentNode(node)) {
-    if (!targets.has(node)) continue
+    if (!targets.has(node)) {
+      if (node instanceof Element && node.matches('section,article,aside,nav,dialog,[role="dialog"]')) break
+      continue
+    }
     const group = targets.get(node)
     if (!group || node === parent) return group
     const position = heading.compareDocumentPosition(group.controls[0])
@@ -219,7 +222,16 @@ function readActions(
     if (after && group.afterCount < MAX_FORM_BUTTONS) {
       group.buttons.splice(group.afterCount++, 0, button)
       if (group.buttons.length > MAX_FORM_BUTTONS) group.buttons.pop()
-    } else if (group.buttons.length < MAX_FORM_BUTTONS) group.buttons.push(button)
+    } else if (group.buttons.length < MAX_FORM_BUTTONS) {
+      group.buttons.push(button)
+    } else if (!group.password && isSubmit(button)) {
+      for (let replace = group.buttons.length - 1; replace >= 0; replace--) {
+        if (isSubmit(group.buttons[replace])) continue
+        group.buttons.splice(replace, 1)
+        group.buttons.push(button)
+        break
+      }
+    }
   }
   const pending = Array.from(groups.values()).filter(group => group.buttons.length)
   if (buttons.length > MAX_PAGE_BUTTONS) {
