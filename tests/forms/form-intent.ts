@@ -66,6 +66,12 @@ export const formIntent: FormCase[] = [
     `<section><h2 id="account">Sign in</h2></section>
       <account-box><template shadowrootmode="open"><form aria-labelledby="account">${email}<button>Submit</button></form></template></account-box>`,
     ['identity']),
+  emailFirst('an explicitly named sign-in and newsletter inside one shadow root', 'en',
+    `<account-box><template shadowrootmode="open">
+      <section><h2 id="account">Sign in</h2></section>
+      <section><form aria-labelledby="account">${email}<button>Submit</button></form></section>
+      <footer><form>${email}<button>Subscribe</button></form></footer>
+    </template></account-box>`, ['username', 'identity']),
   emailFirst('a form label for a component email in a separate section', 'en',
     `<section><h2 id="account">Sign in</h2></section>
       <section><form aria-labelledby="account">
