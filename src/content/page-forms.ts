@@ -169,8 +169,19 @@ function separateLoginFieldsets(form: PageForm, forms: PageForm[]) {
 
 function headingTargets(groups: Map<Owner, Group>) {
   const targets = new Map<Node, Group | null>()
+  const named = new Map<Element, Group | null>()
   for (const group of groups.values()) {
     if (group.controls.every((control) => control.type === 'search')) continue
+    if (group.owner instanceof Element) {
+      const ids = attribute(group.owner, 'aria-labelledby')
+      const root = group.controls[0].getRootNode()
+      if (ids && (root instanceof Document || root instanceof ShadowRoot)) {
+        for (const id of new Set(ids.split(/\s+/))) {
+          const label = root.getElementById(id)
+          if (label) named.set(label, named.has(label) ? null : group)
+        }
+      }
+    }
     let node: Node | null = composedParentNode(group.controls[0])
     while (node) {
       if (targets.get(node) === null) break
@@ -178,21 +189,18 @@ function headingTargets(groups: Map<Owner, Group>) {
       node = composedParentNode(node)
     }
   }
-  return targets
+  return { targets, named }
 }
 
 function headingGroup(heading: HTMLElement, targets: Map<Node, Group | null>) {
   const parent = composedParentNode(heading)
-  let outsideSection = false
   for (let node = parent; node; node = composedParentNode(node)) {
     if (!targets.has(node)) {
-      if (node instanceof Element && node.matches('section,article,aside,nav,dialog,[role="dialog"]')) outsideSection = true
+      if (node instanceof Element && node.matches('section,article,aside,nav,dialog,[role="dialog"]')) break
       continue
     }
     const group = targets.get(node)
     if (!group || node === parent) return group
-    if (outsideSection && !(heading.id && group.owner instanceof Element
-      && attribute(group.owner, 'aria-labelledby').split(/\s+/).includes(heading.id))) break
     const position = heading.compareDocumentPosition(group.controls[0])
     if (!(position & Node.DOCUMENT_POSITION_DISCONNECTED) && (position & Node.DOCUMENT_POSITION_FOLLOWING)) return group
     break
@@ -342,10 +350,12 @@ export function readPageForms(anchor?: HTMLInputElement | null) {
     if (control instanceof HTMLInputElement && control.type === 'password') group.password = control
   }
   if (buttons.length && groups.size) readActions(buttons, groups, containerOf, passwordOffsets, anchor)
-  const targets = headings.length ? headingTargets(groups) : new Map<Node, Group | null>()
+  const { targets, named } = headingTargets(headings.length ? groups : new Map())
   for (const heading of headings) {
     const owner = enclosingForm(heading)
-    const group = owner ? groups.get(owner) : groups.get(containerOf(heading)) ?? headingGroup(heading, targets)
+    const group = owner ? groups.get(owner)
+      : named.has(heading) ? named.get(heading)
+        : groups.get(containerOf(heading)) ?? headingGroup(heading, targets)
     if (!group || group.heading.length >= 512 || !isVisibleElement(heading)) continue
     const text = normalized(shortText(heading))
     group.heading += ' ' + text

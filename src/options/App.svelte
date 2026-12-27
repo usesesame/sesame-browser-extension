@@ -141,6 +141,7 @@
       ])
       if (checkAfterPairing) return
       desktop = desktopStateFromResponse(response)
+      if (!pairing && desktop.status === 'ready') pairMessage = ''
       diagnostic = (response as { diagnostic?: Record<string, unknown> } | undefined)?.diagnostic
     } catch {
       if (checkAfterPairing) return

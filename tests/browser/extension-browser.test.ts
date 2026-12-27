@@ -1374,8 +1374,16 @@ it('stores nonextractable profile keys only after a desktop proof and matching c
     await options.getByText(/Pairing cancelled/).waitFor({ timeout: 3000 })
     await begin.click()
     expect(await options.getByText(/Pairing cancelled/).count()).toBe(0)
+    await options.evaluate(() => {
+      const runtime = chrome.runtime as unknown as { sendMessage: () => Promise<unknown> }
+      runtime.sendMessage = async () => ({ state: 'unavailable', diagnostic: { code: 'pairing-unconfirmed' } })
+    })
     await match.click({ timeout: 5000 })
-    await expect.poll(() => inspectProfile(options)).toBe(true)
+    await options.getByText('Sesame could not confirm the pairing').waitFor({ timeout: 5000 })
+    expect(await inspectProfile(options)).toBe(true)
+    expect(await options.getByText('This profile is paired.').count()).toBe(0)
+    expect(await options.getByText('Connected', { exact: true }).count()).toBe(0)
+    expect(await begin.isEnabled()).toBe(true)
     await options.reload()
     expect(await inspectProfile(options)).toBe(true)
     expect(await inspectProfile(options, true)).toBe(false)
@@ -2723,6 +2731,15 @@ describe('extension browser suite', () => {
       await expect.poll(() => paired.count()).toBe(0)
       expect(await options.getByRole('button', { name: 'Pair with desktop' }).count()).toBe(1)
       expect(await options.getByText('Connected', { exact: true }).count()).toBe(0)
+      await options.evaluate(() => {
+        chrome.runtime.connectNative = () => { throw new Error('Desktop closed') }
+      })
+      await options.getByRole('button', { name: 'Pair with desktop' }).click()
+      await options.getByText(/Could not pair/).waitFor({ timeout: 2000 })
+      await options.evaluate(() => { delete document.body.dataset.revoked })
+      await options.getByRole('button', { name: 'Check again' }).click()
+      await expect.poll(() => paired.count()).toBe(1)
+      expect(await options.getByText(/Could not pair/).count()).toBe(0)
     } finally {
       await options.close()
     }

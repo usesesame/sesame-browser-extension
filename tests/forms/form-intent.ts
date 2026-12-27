@@ -58,6 +58,14 @@ export const formIntent: FormCase[] = [
   emailFirst('an email step explicitly named by the preceding section', 'en',
     `<section><h2 id="account">Sign in</h2></section>
       <section><form aria-labelledby="account">${email}<button>Submit</button></form></section>`),
+  emailFirst('an explicitly named email step above a newsletter', 'en',
+    `<section><h2 id="account">Sign in</h2></section>
+      <section><form aria-labelledby="account">${email}<button>Submit</button></form></section>
+      <footer><form>${email}<button>Subscribe</button></form></footer>`, ['username', 'identity']),
+  unrelated('a matching heading id in another root does not label the email step', 'en',
+    `<section><h2 id="account">Sign in</h2></section>
+      <account-box><template shadowrootmode="open"><form aria-labelledby="account">${email}<button>Submit</button></form></template></account-box>`,
+    ['identity']),
   emailFirst('seven language options and Continue before a hidden submit', 'en',
     `<form>${email}${languageButtons.slice(0, 7).join('')}
       <button type="button">Continue</button><button hidden>Submit</button></form>`),
