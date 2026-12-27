@@ -536,6 +536,7 @@ async function closedShadowTextDisabled(target: Page, text: string): Promise<boo
 async function withArmedLoginOverlay(run: (current: Page) => Promise<void>, pageStyle = '', offered = true): Promise<void> {
   const extensionId = new URL(worker.url()).host
   const current = await openFixture('/login')
+  await current.addStyleTag({ content: 'body{min-height:200vh}' })
   if (pageStyle) await current.addStyleTag({ content: pageStyle })
   const fixtureUrl = current.url()
   const tabId = await findTabId(fixtureUrl)
