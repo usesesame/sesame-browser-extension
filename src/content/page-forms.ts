@@ -128,6 +128,7 @@ interface Group {
   submitRank: number
   insideSignup: boolean
   buttons: HTMLElement[]
+  extraSubmit?: HTMLElement
   soleAction?: string
   loginAction: boolean
   loginSubmit: boolean
@@ -182,13 +183,16 @@ function headingTargets(groups: Map<Owner, Group>) {
 
 function headingGroup(heading: HTMLElement, targets: Map<Node, Group | null>) {
   const parent = composedParentNode(heading)
+  let outsideSection = false
   for (let node = parent; node; node = composedParentNode(node)) {
     if (!targets.has(node)) {
-      if (node instanceof Element && node.matches('section,article,aside,nav,dialog,[role="dialog"]')) break
+      if (node instanceof Element && node.matches('section,article,aside,nav,dialog,[role="dialog"]')) outsideSection = true
       continue
     }
     const group = targets.get(node)
     if (!group || node === parent) return group
+    if (outsideSection && !(heading.id && group.owner instanceof Element
+      && attribute(group.owner, 'aria-labelledby').split(/\s+/).includes(heading.id))) break
     const position = heading.compareDocumentPosition(group.controls[0])
     if (!(position & Node.DOCUMENT_POSITION_DISCONNECTED) && (position & Node.DOCUMENT_POSITION_FOLLOWING)) return group
     break
@@ -224,13 +228,8 @@ function readActions(
       if (group.buttons.length > MAX_FORM_BUTTONS) group.buttons.pop()
     } else if (group.buttons.length < MAX_FORM_BUTTONS) {
       group.buttons.push(button)
-    } else if (!group.password && isSubmit(button)) {
-      for (let replace = group.buttons.length - 1; replace >= 0; replace--) {
-        if (isSubmit(group.buttons[replace])) continue
-        group.buttons.splice(replace, 1)
-        group.buttons.push(button)
-        break
-      }
+    } else if (!group.password && !group.extraSubmit && isSubmit(button)) {
+      group.extraSubmit = button
     }
   }
   const pending = Array.from(groups.values()).filter(group => group.buttons.length)
@@ -247,6 +246,10 @@ function readActions(
       const after = index < group.afterCount
       if (after && isSubmit(button)) group.unreadSubmits--
       readAction(button, group, after)
+    }
+    if (group.extraSubmit && !group.submit) {
+      if (++count > MAX_PAGE_BUTTONS) return
+      readAction(group.extraSubmit, group, false)
     }
   }
 }

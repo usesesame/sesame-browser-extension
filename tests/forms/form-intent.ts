@@ -5,7 +5,7 @@ const password = '<input type="password">'
 const pair = email + password
 const next = '<button>Continue</button>'
 const languages = ['English', 'Deutsch', 'Español', 'Français', 'Italiano', 'Lietuvių', 'Polski', 'Português']
-  .map(language => `<button type="button">${language}</button>`).join('')
+const languageButtons = languages.map(language => `<button type="button">${language}</button>`)
 const signIn = '<button>Log in</button>'
 const heading = '<h1>Create an account</h1>'
 const header = `<div>${heading}</div>`
@@ -55,10 +55,16 @@ export const formIntent: FormCase[] = [
       <section><h2>Existing customers</h2><form>${pair}${next}</form></section></main>`),
   unrelated('a sign in heading in the preceding section leaves a separate email alone', 'en',
     `<section><h2>Sign in</h2></section><section><form>${email}</form></section>`, ['identity']),
+  emailFirst('an email step explicitly named by the preceding section', 'en',
+    `<section><h2 id="account">Sign in</h2></section>
+      <section><form aria-labelledby="account">${email}<button>Submit</button></form></section>`),
+  emailFirst('seven language options and Continue before a hidden submit', 'en',
+    `<form>${email}${languageButtons.slice(0, 7).join('')}
+      <button type="button">Continue</button><button hidden>Submit</button></form>`),
   emailFirst('an email step with language buttons before Continue', 'en',
-    `<form>${email}${languages}${next}</form>`),
+    `<form>${email}${languageButtons.join('')}${next}</form>`),
   unrelated('a subscription with language buttons before Subscribe', 'en',
-    `<form>${email}${languages}<button>Subscribe</button></form>`, ['identity']),
+    `<form>${email}${languageButtons.join('')}<button>Subscribe</button></form>`, ['identity']),
   login('a login beside a signup card with a separate header', 'en',
     `${card}<section><div><h2>Sign in</h2></div><div><form>${pair}${next}</form></div></section>`,
     ['registration', 'registration', 'login', 'login'], 2, 3),
