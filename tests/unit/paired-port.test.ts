@@ -159,6 +159,29 @@ describe('the native transport', () => {
     }
   })
 
+  it.each([
+    ['unlocked', 'pairing-required'],
+    ['locked', 'pairing-locked'],
+    ['stale', 'request-mismatch'],
+    ['malformed', 'invalid-response'],
+    ['storage failure', 'pairing-unconfirmed'],
+  ])('reports %s status without treating the public reply as a paired connection', async (mode, code) => {
+    const raw = transport()
+    raw.postMessage.mockImplementation(message => raw.reply({
+      ...message, installed: true, desktopAvailable: true,
+      locked: mode === 'malformed' ? 'no' : mode === 'locked',
+      requestId: mode === 'stale' ? 'another' : message.requestId,
+    }))
+    const browser = {
+      runtime: { connectNative: () => pairedPort(raw.port, async () => {
+        if (mode === 'storage failure') throw new Error('Storage unavailable')
+        return undefined
+      }) },
+    } as unknown as Browser
+    expect(await probeNativeHost(browser)).toMatchObject({ ok: false, code })
+    expect(raw.postMessage).toHaveBeenCalledTimes(mode === 'storage failure' ? 0 : 1)
+  })
+
   it('distinguishes a locked vault from revoked keys, malformed refusals and stale public status', async () => {
     const { keys } = await profile()
     for (const mode of ['revoked', 'invalid', 'stale', 'locked', 'unpaired']) {
@@ -177,7 +200,7 @@ describe('the native transport', () => {
       const result = await probeNativeHost(browser)
       expect(result).toMatchObject(mode === 'locked'
         ? { ok: true, capabilities: { locked: true } }
-        : { ok: false, code: 'pairing-required' })
+        : { ok: false, code: mode === 'unpaired' ? 'pairing-locked' : 'pairing-unconfirmed' })
       const expectedCalls = mode === 'revoked' ? 3 : ['invalid', 'unpaired'].includes(mode) ? 1 : 2
       expect(raw.postMessage).toHaveBeenCalledTimes(expectedCalls)
     }

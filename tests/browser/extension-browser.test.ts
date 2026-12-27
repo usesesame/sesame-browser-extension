@@ -968,7 +968,7 @@ it('offers the login button after pairing and only asks for website access on re
     await inspectProfile(options, true)
     await installEnrollment(options)
     const enable = options.getByRole('button', { name: 'Enable on websites' })
-    await options.getByRole('button', { name: 'Pair with desktop' }).click()
+    await options.getByRole('button', { name: 'Pair again' }).click()
     await options.getByRole('button', { name: 'Codes match' }).click({ timeout: 5000 })
     await waitForPairedProfile(options, 5000)
     expect(await options.evaluate(() => document.body.dataset.requested)).toBeUndefined()
@@ -1347,7 +1347,8 @@ it.each(['reply', 'disconnect'])('rechecks after pairing while an earlier check 
     await check.click()
     await options.getByRole('button', { name: 'Checking…' }).waitFor({ timeout: 2000 })
     await match.click()
-    await options.getByText('This profile is paired.').waitFor({ timeout: 5000 })
+    await options.getByText('Pairing saved. Checking the connection…').waitFor({ timeout: 5000 })
+    expect(await options.getByText('This profile is paired.').count()).toBe(0)
     await options.evaluate(() => window.dispatchEvent(new Event('finish-check')))
     await waitForPairedProfile(options, 5000)
     expect(await options.getByRole('button', { name: 'Copy details for support' }).count()).toBe(0)
@@ -1374,7 +1375,7 @@ it('stores nonextractable profile keys only after a desktop proof and matching c
     await begin.click()
     expect(await options.getByText(/Pairing cancelled/).count()).toBe(0)
     await match.click({ timeout: 5000 })
-    await options.getByText('This profile is paired.').waitFor({ timeout: 5000 })
+    await expect.poll(() => inspectProfile(options)).toBe(true)
     await options.reload()
     expect(await inspectProfile(options)).toBe(true)
     expect(await inspectProfile(options, true)).toBe(false)
@@ -2655,6 +2656,77 @@ describe('extension browser suite', () => {
       await setup.close()
     }
   }, 15000)
+
+  it('guides an unpaired profile from unlock through the popup to pairing settings', async () => {
+    const base = `chrome-extension://${new URL(worker.url()).host}`
+    const popup = await context.newPage()
+    try {
+      await popup.addInitScript(() => {
+        const runtime = chrome.runtime as unknown as { sendMessage: (message: { type: string }) => Promise<unknown> }
+        runtime.sendMessage = async ({ type }) => type === 'sesame:connect'
+          ? { state: 'unavailable', diagnostic: { code: document.body.dataset.unlocked ? 'pairing-required' : 'pairing-locked' } }
+          : type === 'sesame:inspect-surfaces' ? { state: 'checked', purpose: 'registration' }
+          : type === 'sesame:save-state' ? { armed: true } : {}
+        const open = chrome.runtime.openOptionsPage.bind(chrome.runtime)
+        chrome.runtime.openOptionsPage = async () => {
+          if (!document.body.dataset.tried) {
+            document.body.dataset.tried = 'yes'
+            throw new Error('Options unavailable')
+          }
+          await open()
+        }
+      })
+      await popup.goto(`${base}/popup.html`)
+      await expect.poll(() => popup.getByRole('button', { name: 'Unlock Sesame', exact: true }).count()).toBe(1)
+      const open = popup.getByRole('button', { name: 'Open pairing settings' })
+      expect(await open.count()).toBe(0)
+      await popup.evaluate(() => { document.body.dataset.unlocked = 'yes' })
+      await recheckPopup(popup)
+      expect(await open.count()).toBe(1)
+      expect(await popup.getByText('Show Sesame on login fields').count()).toBe(0)
+      expect(await popup.getByText("This browser isn't paired").count()).toBe(1)
+      expect(await popup.getByRole('button', { name: /Fill login|Save this login|Create password|Unlock Sesame/ }).count()).toBe(0)
+      expect(await popup.evaluate(() => document.body.dataset.tried)).toBeUndefined()
+      await open.click()
+      await popup.getByText('Open Sesame from your browser extensions menu and choose Options.').waitFor({ timeout: 2000 })
+      await open.click()
+      await expect.poll(() => context.pages().some(page => page.url() === `${base}/options.html`)).toBe(true)
+      const options = context.pages().find(page => page.url() === `${base}/options.html`)!
+      try {
+        await options.getByRole('button', { name: 'Pair with desktop' }).waitFor({ timeout: 5000 })
+        expect(await options.getByRole('button', { name: 'Codes match' }).count()).toBe(0)
+      } finally {
+        await options.close()
+      }
+    } finally {
+      await popup.close()
+    }
+  })
+
+  it('shows an existing pairing in settings and rechecks it on return', async () => {
+    const options = await context.newPage()
+    try {
+      await options.addInitScript(() => {
+        const runtime = chrome.runtime as unknown as { sendMessage: () => Promise<unknown> }
+        runtime.sendMessage = async () => document.body.dataset.revoked
+          ? { state: 'unavailable', diagnostic: { code: 'pairing-unconfirmed' } }
+          : { state: 'ready' }
+      })
+      await options.goto(`chrome-extension://${new URL(worker.url()).host}/options.html`)
+      const paired = options.getByText('This profile is paired.', { exact: true })
+      await expect.poll(() => paired.count()).toBe(1)
+      expect(await options.getByRole('button', { name: 'Pair again' }).count()).toBe(1)
+      await options.evaluate(() => {
+        document.body.dataset.revoked = 'yes'
+        window.dispatchEvent(new Event('focus'))
+      })
+      await expect.poll(() => paired.count()).toBe(0)
+      expect(await options.getByRole('button', { name: 'Pair with desktop' }).count()).toBe(1)
+      expect(await options.getByText('Connected', { exact: true }).count()).toBe(0)
+    } finally {
+      await options.close()
+    }
+  })
 
   it('opens pairing settings only on request and rechecks when setup regains focus', async () => {
     const setup = await context.newPage()
@@ -4064,14 +4136,14 @@ describe('extension browser suite', () => {
         const reply = await chrome.runtime.sendNativeMessage('app.usesesame.browser', {
           type: 'capabilities', version: 9, requestId,
         })
-        return { matched: reply.requestId === requestId, installed: reply.installed, available: reply.desktopAvailable }
+        return { matched: reply.requestId === requestId, installed: reply.installed, available: reply.desktopAvailable, locked: reply.locked }
       })
       expect(status).toMatchObject({ matched: true, installed: true })
       expect(typeof status.available).toBe('boolean')
       if (nativeHostExpectsDesktop) expect(status.available).toBe(true)
       const result = await popup.evaluate(async () => chrome.runtime.sendMessage({ type: 'sesame:connect', force: true }))
       expect(result?.state).not.toBe('ready')
-      expect(result?.diagnostic?.code).toBe(status.available ? 'pairing-required' : 'desktop-unavailable')
+      expect(result?.diagnostic?.code).toBe(!status.available ? 'desktop-unavailable' : status.locked ? 'pairing-locked' : 'pairing-required')
     } finally {
       if (!popup.isClosed()) await popup.close()
     }

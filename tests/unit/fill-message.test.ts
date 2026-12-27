@@ -142,7 +142,7 @@ describe('actionable fill failures', () => {
     ['origin-mismatch', 'Check the page address, then try again.'],
     ['page-check-failed', 'Refresh to check this page again.'],
     ['fill-in-progress', 'Finish the open request in Sesame first.'],
-    ['pairing-required', 'Unlock your vault or pair in extension settings.'],
+    ['pairing-required', 'Open the Sesame popup and choose Open pairing settings.'],
     ['approval-unavailable', 'Open Sesame to approve the request.'],
     ['fill-interrupted', 'The fill was interrupted. Check the form, then try again.'],
     ['page-changed', 'Check the new page, then try again.'],

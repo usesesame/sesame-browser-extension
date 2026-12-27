@@ -613,8 +613,13 @@
     }
   }
 
-  function openSettings() {
-    chrome.runtime.openOptionsPage()
+  async function openSettings() {
+    fillFeedback = ''
+    try {
+      await chrome.runtime.openOptionsPage()
+    } catch {
+      fillFeedback = 'Open Sesame from your browser extensions menu and choose Options.'
+    }
   }
 
   function reloadExtension() {
@@ -666,6 +671,7 @@
   $: pageFillable = page.kind === 'login' || page.kind === 'username'
   $: hasPageAction = Boolean(pendingKind) || page.kind === 'registration' || page.kind === 'password-change' || pageFillable || identityFields.length > 0 || cardFields.length > 0 || codeKind !== null
   $: desktopNeedsRecovery = desktopState === 'unavailable'
+  $: pairingNeeded = desktopNeedsRecovery && (connection.action === 'pair' || connection.state === 'desktop-locked')
   $: desktopNeedsOpening = desktopNeedsRecovery || ((desktopState === 'desktop-offline' || desktopState === 'desktop-locked') && !hasPageAction)
   $: primaryAction = desktopNeedsRecovery
     ? 'connection'
@@ -729,13 +735,15 @@
             </div>
           {/if}
           <Feedback text={pendingFeedback} />
-          {#if saveArmed}
+          {#if saveArmed && !desktopNeedsRecovery}
             <FillButton onClick={saveLogin} loading={saveWorking} loadingLabel={waitingForDesktopMessage(desktopState)} label={pageActionLabel(desktopState, 'Save this login')} secondary={primaryAction !== 'save'} />
           {/if}
           <Feedback text={saveFeedback} />
           {#if desktopNeedsOpening}
             {#if connection.action === 'install' || connection.action === 'update'}
               <FillButton onClick={openDesktopDownload} label={connection.actionLabel} secondary={primaryAction !== 'connection'} />
+            {:else if connection.action === 'pair'}
+              <FillButton onClick={openSettings} label={connection.actionLabel} />
             {:else if connection.action === 'open-desktop'}
               <FillButton
                 onClick={openDesktop}
@@ -775,26 +783,28 @@
       {/if}
     </section>
 
-    <section class="inline-access">
-      {#if !inlineGlobalEnabled}
-        <div>
-          <strong>Show Sesame on login fields</strong>
-          <p>{inlineActivationFailed ? 'Sesame could not start the login button.' : inlineLegacyAccess ? 'Expand access to all HTTPS sites.' : 'This allows access to all HTTPS sites.'}</p>
-        </div>
-        <button class="btn small" type="button" disabled={inlineWorking} on:click={enableInlineEverywhere}>{inlineWorking ? 'Enabling…' : inlineActivationFailed ? 'Try again' : 'Enable'}</button>
-      {:else}
-        <strong role="status">{inlineSitePaused ? 'Paused on this site' : 'Available on login fields'}</strong>
-        {#if activeOrigin}
-          <button class="btn small" type="button" disabled={inlineWorking} on:click={toggleSitePause}>{inlineSitePaused ? 'Resume' : 'Pause here'}</button>
+    {#if !pairingNeeded}
+      <section class="inline-access">
+        {#if !inlineGlobalEnabled}
+          <div>
+            <strong>Show Sesame on login fields</strong>
+            <p>{inlineActivationFailed ? 'Sesame could not start the login button.' : inlineLegacyAccess ? 'Expand access to all HTTPS sites.' : 'This allows access to all HTTPS sites.'}</p>
+          </div>
+          <button class="btn small" type="button" disabled={inlineWorking} on:click={enableInlineEverywhere}>{inlineWorking ? 'Enabling…' : inlineActivationFailed ? 'Try again' : 'Enable'}</button>
+        {:else}
+          <strong role="status">{inlineSitePaused ? 'Paused on this site' : 'Available on login fields'}</strong>
+          {#if activeOrigin}
+            <button class="btn small" type="button" disabled={inlineWorking} on:click={toggleSitePause}>{inlineSitePaused ? 'Resume' : 'Pause here'}</button>
+          {/if}
         {/if}
-      {/if}
-      {#if inlineFeedback}<p class="inline-feedback" role="status">{inlineFeedback}</p>{/if}
-    </section>
+        {#if inlineFeedback}<p class="inline-feedback" role="status">{inlineFeedback}</p>{/if}
+      </section>
 
-    <details class="fold">
-      <summary><Icon name="chevron" size={16} />Keyboard shortcuts</summary>
-      <Shortcuts />
-    </details>
+      <details class="fold">
+        <summary><Icon name="chevron" size={16} />Keyboard shortcuts</summary>
+        <Shortcuts />
+      </details>
+    {/if}
     {#if phase.name === 'unavailable'}
       <Diagnostics diagnostic={$popupState.diagnostic} pageDiagnostic={$popupState.pageDiagnostic} />
     {/if}

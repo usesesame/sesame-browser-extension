@@ -48,7 +48,7 @@ const common = {
   'page-changed': PAGE_CHANGED,
   'page-check-failed': CHECK_PAGE,
   'page-restricted': 'Open the site in a new tab and try again.',
-  'pairing-required': 'Unlock your vault or pair in extension settings.',
+  'pairing-required': 'Open the Sesame popup and choose Open pairing settings.',
   'password-limit-too-short': "This site's password limit is too short.",
   'protocol-mismatch': UPDATE,
   'request-mismatch': RESTART,

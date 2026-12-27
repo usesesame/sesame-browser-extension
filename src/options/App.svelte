@@ -74,7 +74,6 @@
       await profileKeys(pendingKeys)
       clearPairing()
       pairedHere = true
-      pairMessage = 'This profile is paired.'
       desktop = { status: 'checking' }
       diagnostic = undefined
       if (checking) checkAfterPairing = true
@@ -126,7 +125,7 @@
     void checkDesktop()
     const recheck = () => {
       if (!working) void refresh()
-      if (desktop.status !== 'ready') void checkDesktop()
+      if (!pairing) void checkDesktop()
     }
     window.addEventListener('focus', recheck)
     return () => window.removeEventListener('focus', recheck)
@@ -290,9 +289,7 @@
         {#key desktop.status}<span class="sign">{#if desktop.status === 'checking'}<span class="spinner"></span>{:else}<Icon name={desktop.status === 'ready' ? 'check' : 'alert'} size={22} drawn={desktop.status === 'ready'} />{/if}</span>{/key}
         <div class="copy">
           <strong>{connection.title}</strong>
-          {#if needsPairing(desktop)}
-            <p>Unlock Sesame on this computer. If this profile is new, pair it below.</p>
-          {:else if connection.message}
+          {#if connection.message && !needsPairing(desktop)}
             <p>{connection.message}</p>
           {/if}
         </div>
@@ -318,14 +315,22 @@
         <div class="row pairing">
           <div class="copy" aria-live="polite">
             {#if code}<strong class="code">{code}</strong>{/if}
-            <p>{pairMessage || 'In desktop Settings, choose Browser, then Pair browser. Pairing again replaces this profile\'s connection.'}</p>
+            {#if pairMessage}
+              <p>{pairMessage}</p>
+            {:else if desktop.status === 'ready'}
+              <p>This profile is paired.</p>
+            {:else if desktop.status === 'checking' && pairedHere}
+              <p>Pairing saved. Checking the connection…</p>
+            {:else}
+              <p>In desktop Settings, choose Browser, then Pair browser. Choose Pair with desktop here and compare all three groups of characters.</p>
+            {/if}
           </div>
           <div class="actions">
             {#if pairing}
               {#if pendingKeys}<button class="btn primary" type="button" disabled={savingPair} on:click={savePairing}>Codes match</button>{/if}
               <button class="btn" type="button" disabled={savingPair} on:click={cancelPairing}>Cancel</button>
             {:else}
-              <button class="btn" class:primary={needsPairing(desktop)} type="button" on:click={begin}>{pairedHere ? 'Pair again' : 'Pair with desktop'}</button>
+              <button class="btn" class:primary={needsPairing(desktop)} type="button" on:click={begin}>{desktop.status === 'ready' ? 'Pair again' : 'Pair with desktop'}</button>
             {/if}
           </div>
         </div>
