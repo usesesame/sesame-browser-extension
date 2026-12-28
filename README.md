@@ -17,12 +17,12 @@ same source, but it is not a supported release yet.
 
 ## Install
 
-Use the [0.5.3 pre-release](https://github.com/usesesame/sesame-browser-extension/releases/tag/v0.5.3)
-with [Sesame desktop 0.8.1](https://github.com/usesesame/sesame-desktop/releases/tag/v0.8.1).
+Use the [0.6.0 pre-release](https://github.com/usesesame/sesame-browser-extension/releases/tag/v0.6.0)
+with [Sesame desktop 0.9.1](https://github.com/usesesame/sesame-desktop/releases/tag/v0.9.1).
 If the [Chrome Web Store](https://chromewebstore.google.com/detail/sesame/aodkkjabifjcbppgccgjidcmaiamddla)
-lists 0.5.3, you can install it there for automatic updates.
+lists 0.6.0, you can install it there for automatic updates.
 
-For a manual install, download `sesame-extension-0.5.3-chromium.zip` from the
+For a manual install, download `sesame-extension-0.6.0-chromium.zip` from the
 release and unzip it into a folder you can keep. Open the extensions page in
 your browser, turn on Developer mode and choose Load unpacked. Select that folder.
 
@@ -33,13 +33,13 @@ next to Sesame. Do this even if the new version number already appears.
 ## Pair this browser
 
 Unlock your vault. In the desktop app, open Settings, choose Browser and
-select Pair browser. In extension Options, choose Pair with desktop.
+then Pair. In extension Options, choose Pair with desktop.
 Check that all three groups of characters match in both windows. Approve on
 desktop and choose Codes match in the extension. Cancel if the codes differ.
 
-Pair each profile separately. Disconnect all in desktop Browser settings
-removes access for every paired profile. After changing your vault key,
-disconnect all and pair again.
+Pair each profile separately. Disconnect every browser in desktop Browser
+settings removes access for every paired profile. After changing your vault
+key, disconnect them all and pair again.
 
 ## Using it
 
