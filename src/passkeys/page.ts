@@ -51,7 +51,9 @@ function askSesame(
     }
     document.addEventListener(PASSKEY_ANSWER_EVENT, onAnswer)
     signal?.addEventListener('abort', onAbort, { once: true })
-    sendEvent(PASSKEY_REQUEST_EVENT, { id, operation, passkey })
+    if (sendEvent(PASSKEY_REQUEST_EVENT, { id, operation, passkey }).taken) return
+    finish()
+    resolve(null)
   })
 }
 
@@ -60,6 +62,7 @@ function creationRequest(options?: CredentialCreationOptions): PasskeyRequest | 
     const wanted = options?.publicKey
     if (!wanted || leftToTheBrowser(options)) return null
     if (wanted.authenticatorSelection?.authenticatorAttachment === 'cross-platform') return null
+    if (wanted.extensions?.largeBlob?.support === 'required') return null
     const algorithms = Array.from(wanted.pubKeyCredParams)
     if (algorithms.length > 0 && !algorithms.some(({ type, alg }) => type === 'public-key' && alg === ES256)) return null
     return {
@@ -92,8 +95,8 @@ function signInRequest(options?: CredentialRequestOptions): PasskeyRequest | nul
 }
 
 function leftToTheBrowser(options: object): boolean {
-  const { mediation } = options as CredentialRequestOptions
-  return mediation === 'conditional' || mediation === 'silent'
+  const { mediation, publicKey } = options as CredentialRequestOptions & { publicKey: { hints?: string[] } }
+  return mediation === 'conditional' || mediation === 'silent' || publicKey.hints?.[0] === 'security-key'
 }
 
 function credentialIds(list?: PublicKeyCredentialDescriptor[]): string[] {
