@@ -12,6 +12,7 @@ import {
   makeCardRequest,
   makeChangeRequest,
   makeCreateRequest,
+  makePasskeyRequest,
   makePendingRequest,
   makeRequest,
   makeSaveRequest,
@@ -31,6 +32,7 @@ import {
   type PendingAction,
   type PendingState,
 } from '../protocol/native'
+import type { PasskeyAnswer, PasskeyOperation, PasskeyRequest } from '../protocol/passkey'
 import type { Browser, NativePort } from '../platform/chrome'
 
 export const NATIVE_PROBE_BUDGET_MS = 7_500
@@ -42,6 +44,7 @@ type LaunchOptions = {
   timeoutMs?: number
   signal?: AbortSignal
   sleep?: (milliseconds: number) => Promise<void>
+  onlyWhenRunning?: boolean
 }
 
 const TRANSIENT_PROBE_ERRORS = new Set([
@@ -234,7 +237,7 @@ async function connectLaunchingDesktop(
   const first = await send(connection)
   if (first.ok || options.signal?.aborted) return first
   const waitingForUnlock = first.retryAfterUnlock === true
-  if (!waitingForUnlock && first.code !== 'desktop-unavailable') return first
+  if (!waitingForUnlock && (first.code !== 'desktop-unavailable' || options.onlyWhenRunning)) return first
   const activated = await openDesktop(browser, { signal: options.signal })
   if (options.signal?.aborted) return { ok: false, code: 'cancelled' }
   if (!activated.ok && !(waitingForUnlock && activated.code === 'desktop-launch-failed')) return first
@@ -444,6 +447,22 @@ export async function requestPending(
   return result.response.pendingState ? { ok: true, state: result.response.pendingState } : { ok: false, code: 'invalid-response' }
 }
 
+export async function requestPasskey(
+  browser: Browser,
+  origin: string,
+  operation: PasskeyOperation,
+  passkey: PasskeyRequest,
+  options: LaunchOptions = {},
+): Promise<{ ok: true; passkey: PasskeyAnswer } | { ok: false; code: string }> {
+  const result = await connectLaunchingDesktop(
+    browser,
+    (connection) => connectOnce(browser, makePasskeyRequest(origin, operation, passkey), connection),
+    { ...options, onlyWhenRunning: true },
+  )
+  if (!result.ok) return { ok: false, code: result.code }
+  return result.response.passkey ? { ok: true, passkey: result.response.passkey } : { ok: false, code: 'invalid-response' }
+}
+
 interface ConnectOnceResult {
   ok: true
   response: {
@@ -460,6 +479,7 @@ interface ConnectOnceResult {
     changed?: ChangedPasswords
     created?: CreatedPassword
     pendingState?: PendingState
+    passkey?: PasskeyAnswer
   }
 }
 
@@ -569,6 +589,9 @@ export function connectOnce(
       }
       if (response.ok && 'pendingState' in response) {
         return finish('ok', { pendingState: response.pendingState })
+      }
+      if (response.ok && 'passkey' in response) {
+        return finish('ok', { passkey: response.passkey })
       }
       finish('invalid-response')
     })

@@ -83,7 +83,7 @@ when its rule allows that, version 8 lets the desktop create and keep new
 passwords for sign-up and password changes, and version 9 reports whether a
 running desktop is locked and lets a sign-up approval fill an email or username
 alongside the generated password. Version 10 authenticates and encrypts
-vault requests and replies. Changing the wire format starts with a new
+vault requests and replies. Version 11 creates and uses passkeys. Changing the wire format starts with a new
 contract in the desktop repository.
 
 The native host that the browser starts ships with the desktop app, which

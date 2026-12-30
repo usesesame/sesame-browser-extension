@@ -45,6 +45,14 @@ The extension allows up to 115 seconds for a change or create answer. The deskto
 
 After a change or a sign-up the extension reports whether it filled the page. Nothing the extension sends changes which password a login holds. The desktop shows the change until the person keeps it or goes back to the old password there, and it never drops it on its own. The handle lives in worker memory and in `chrome.storage.session` under the tab, together with the origin, the kind and the time. It is not a credential: it releases no secret, works only for its origin, and expires after 24 hours. Content scripts cannot read session storage, and nothing widens its access level.
 
+## Passkeys
+
+**Use Sesame for passkeys** in the settings is off by default and needs website access. While it is on, two scripts run in the top page of each allowed site before the page's own scripts. `passkeys-page.js` runs in the page and replaces `navigator.credentials.create` and `navigator.credentials.get`. `passkeys-relay.js` runs in the extension's isolated world and passes each request to the background worker, only right after a click or a key press on the page.
+
+The background worker takes the origin from the browser, never from the page. It refuses background tabs, frames and paused sites. The desktop checks that the passkey belongs to that origin, asks for approval and signs. The private key never reaches the extension.
+
+The browser handles the request itself, with the page's original options, when Sesame is closed, declines, has no passkey for the site or cannot make the kind of key the site wants. The same goes for passkeys offered in a username field. A page that cancels its request also closes the approval in the desktop.
+
 ## Wire contract
 
 Only the setup probe and launch are public. The desktop must be unlocked before it can read its encrypted pairing list. An unpaired extension can start pairing only during a two-minute window opened in desktop settings. Each browser profile keeps one nonextractable Ed25519 signing key and one nonextractable HKDF key in IndexedDB. Replacing the profile pairing does not revoke the previous entry on desktop. Use Disconnect all to revoke the list.
@@ -55,7 +63,7 @@ For every vault operation the desktop proves knowledge of the pairing secret usi
 
 If the initial challenge returns `offline`, a user action can start Sesame and wait up to 20 seconds for it to open. If Sesame refuses the challenge, the extension checks the public lock status without sending the site. If the vault is already unlocked when that status arrives, the extension makes one fresh challenge. A second refusal stops the request. Only a locked response lets a profile with saved keys offer unlock and fill. A click asks Sesame to come forward. If Sesame is already locked and declines a repeat foreground request, the worker still waits up to 60 seconds for unlock. A failed launch when Sesame is offline stops the request. The worker must confirm the pairing again before it sends the vault request. Unlocking alone never approves a fill.
 
-The desktop owns the contracts in `src-tauri/contracts/browser/`. The extension uses the copies in `contracts/browser/v1/` through `contracts/browser/v10/`. Version 10 wraps the existing operation-specific messages. An inner version retry still requires the authenticated transport. Earlier desktop releases cannot handle vault requests from this build.
+The desktop owns the contracts in `src-tauri/contracts/browser/`. The extension uses the copies in `contracts/browser/v1/` through `contracts/browser/v11/`. Version 10 wraps the existing operation-specific messages. Version 11 adds passkeys. An inner version retry still requires the authenticated transport. Earlier desktop releases cannot handle vault requests from this build.
 
 - Capability request: `{version, type: "capabilities", requestId}` at version 9 with fallback to version 6.
 - Capability response: `{version, type: "capabilities", requestId, installed, desktopAvailable}` at version 6, plus optional boolean `locked` at version 9 when `desktopAvailable` is `true`.

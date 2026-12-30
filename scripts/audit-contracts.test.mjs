@@ -26,12 +26,12 @@ test('the check job audits dependencies through the same command a contributor r
   const builds = manifest.scripts['release:check']
   for (const browser of ['chrome', 'edge', 'firefox']) {
     assert.ok(builds.includes(`npm run build:${browser}`), `release:check no longer builds the ${browser} package`)
-    for (const part of ['app', 'content', 'overlay']) {
+    for (const part of ['app', 'content', 'overlay', 'passkeys-page', 'passkeys-relay']) {
       assert.ok(manifest.shippedBuilds.includes(`${part}-${browser}`), `the audit no longer requires a record of the ${part}-${browser} build`)
     }
   }
   assert.ok(manifest.scripts.ci.includes('npm run release:check'), 'the ci script no longer runs the shipped builds')
-  for (const [config, part] of [['vite.config.ts', 'app'], ['vite.content.config.ts', 'content'], ['vite.overlay.config.ts', 'overlay']]) {
+  for (const [config, part] of [['vite.config.ts', 'app'], ['vite.content.config.ts', 'content'], ['vite.overlay.config.ts', 'overlay'], ['vite.passkeys-page.config.ts', 'passkeys-page'], ['vite.passkeys-relay.config.ts', 'passkeys-relay']]) {
     assert.ok(read(config).includes(`shippedPackages(\`${part}-\${mode}\`)`), `${config} no longer records which packages its build bundles`)
   }
 })

@@ -82,7 +82,7 @@ In scope:
 - Native-messaging protocol handling: accepting an unsafe response shape,
   accepting a mismatched `requestId`, or accepting a protocol version outside
   the operation-specific contracts in `contracts/browser/v1/contract.json`
-  through `contracts/browser/v10/contract.json`.
+  through `contracts/browser/v11/contract.json`.
 - A pending-change handle that releases a secret, changes which password a
   login holds, or works for another origin or tab.
 - Permission escalation: obtaining host permissions the user did not grant, or
@@ -134,5 +134,8 @@ Stated plainly so a report does not spend effort on a known position:
   from `manifests/firefox.json` and is checked against the pinned Gecko id, but
   it is not published to a store and no test runs it in Firefox. GitHub
   releases carry it only as an experimental download.
-- The extension does not submit forms, click through login steps, intercept
-  passkeys, collect browsing history, or run analytics.
+- The extension does not submit forms, click through login steps, collect
+  browsing history, or run analytics.
+- **Use Sesame for passkeys** is off until you turn it on. While it is on, the
+  extension replaces the page's passkey functions, so a page can tell that
+  Sesame is installed.
