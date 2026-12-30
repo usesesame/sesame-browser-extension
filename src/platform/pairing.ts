@@ -1,4 +1,5 @@
 import { PAIRED_PROTOCOL_VERSION } from '../protocol/native'
+import { decodeBase64Url, encodeBase64Url as encode } from '../shared/base64url'
 import { isRecord } from '../shared/values'
 
 type Exchange = (body: Record<string, string>) => Promise<unknown>
@@ -7,13 +8,9 @@ type Keys = { id: string; signer: CryptoKey; secret: CryptoKey }
 const encoder = new TextEncoder()
 const label = 'sesame-browser-v10'
 
-function encode(bytes: ArrayBuffer | Uint8Array): string {
-  return btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
-}
-
 function decode(value: string, size?: number) {
   if (!/^[\w-]+$/.test(value) || value.length > 22000) throw new Error('Invalid frame')
-  const bytes = Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0))
+  const bytes = decodeBase64Url(value)
   if (encode(bytes) !== value || size !== undefined && bytes.length !== size) throw new Error('Invalid encoding')
   return bytes
 }

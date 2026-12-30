@@ -3,7 +3,7 @@
   import {
     activateInlineButton, inlineButtonRegistered, clearPausedSites, GLOBAL_HTTPS_PATTERN, inlinePermissionMode, loadInlineSettings,
     removeAllInlinePermissions, removeLegacySitePermissions, setSitePaused,
-    setCardSuggestionsEnabled, type InlineSettings,
+    setCardSuggestionsEnabled, setPasskeysEnabled, type InlineSettings,
   } from '../permissions/inline-access'
   import { safeDiagnosticText } from '../protocol/diagnostics'
   import { desktopStateFromResponse, needsPairing, type DesktopState } from '../onboarding/readiness'
@@ -97,6 +97,7 @@
   let working = false
   let status = ''
   let cardSuggestionsEnabled = true
+  let passkeysEnabled = false
   let desktop: DesktopState = { status: 'checking' }
   let checking = false
   let checkAfterPairing = false
@@ -186,6 +187,7 @@
   function applyPreferences(settings: InlineSettings) {
     pausedOrigins = settings.pausedOrigins
     cardSuggestionsEnabled = settings.cardSuggestionsEnabled
+    passkeysEnabled = settings.passkeysEnabled
     preferencesRevision++
   }
 
@@ -216,6 +218,16 @@
       applyPreferences(await setCardSuggestionsEnabled(!cardSuggestionsEnabled))
       status = cardSuggestionsEnabled ? 'Card suggestions are available on secure checkout forms.' : 'Card suggestions are disabled.'
     } catch { status = 'Could not change card suggestions.' }
+    finally { working = false }
+  }
+
+  async function togglePasskeys() {
+    if (working) return
+    working = true
+    try {
+      applyPreferences(await setPasskeysEnabled(!passkeysEnabled))
+      status = passkeysEnabled ? 'Reload open pages to use passkeys there.' : 'Your browser handles passkeys again.'
+    } catch { status = 'Could not change passkeys.' }
     finally { working = false }
   }
 
@@ -364,6 +376,13 @@
             {#if cardSuggestionsEnabled}<p>Approve each fill in the desktop app.</p>{/if}
           </div>
           <Switch checked={cardSuggestionsEnabled} disabled={working} label="Suggest cards on checkout forms" onToggle={toggleCardSuggestions} />
+        </div>
+        <div class="row">
+          <div class="copy">
+            <strong>Use Sesame for passkeys</strong>
+            <p>{enabled ? 'Approve each one in the desktop app. Choose Not now there to use your browser instead.' : 'Turn on Show Sesame on websites first.'}</p>
+          </div>
+          <Switch checked={enabled && passkeysEnabled} disabled={working || !enabled} label="Use Sesame for passkeys" onToggle={togglePasskeys} />
         </div>
       </div>
       {#if pausedOrigins.length > 0}

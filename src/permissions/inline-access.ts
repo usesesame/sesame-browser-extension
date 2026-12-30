@@ -9,6 +9,7 @@ export interface InlineSettings {
   pausedOrigins: string[]
   onboardingDismissed: boolean
   cardSuggestionsEnabled: boolean
+  passkeysEnabled: boolean
 }
 
 type StorageArea = Pick<chrome.storage.StorageArea, 'get' | 'set'>
@@ -18,6 +19,7 @@ const DEFAULT_SETTINGS: InlineSettings = {
   pausedOrigins: [],
   onboardingDismissed: false,
   cardSuggestionsEnabled: true,
+  passkeysEnabled: false,
 }
 
 export function inlinePermissionMode(origins: string[] | undefined): 'disabled' | 'global' | 'legacy-sites' {
@@ -61,11 +63,18 @@ export async function loadInlineSettings(storage: StorageArea = chrome.storage.l
     pausedOrigins: normalizePausedOrigins(value.pausedOrigins),
     onboardingDismissed: value.onboardingDismissed === true,
     cardSuggestionsEnabled: value.cardSuggestionsEnabled !== false,
+    passkeysEnabled: value.passkeysEnabled === true,
   }
 }
 
 export async function setCardSuggestionsEnabled(enabled: boolean, storage: StorageArea = chrome.storage.local): Promise<InlineSettings> {
   const next = { ...(await loadInlineSettings(storage)), cardSuggestionsEnabled: enabled }
+  await storage.set({ [INLINE_SETTINGS_KEY]: next })
+  return next
+}
+
+export async function setPasskeysEnabled(enabled: boolean, storage: StorageArea = chrome.storage.local): Promise<InlineSettings> {
+  const next = { ...(await loadInlineSettings(storage)), passkeysEnabled: enabled }
   await storage.set({ [INLINE_SETTINGS_KEY]: next })
   return next
 }

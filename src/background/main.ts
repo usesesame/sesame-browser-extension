@@ -20,6 +20,8 @@ import {
 import { createMissedResultNotice } from './missed-result'
 import { contentFillFailure, contentFillHandlers, isContentFillType, routeContentFill } from './content-fill'
 import { contentSenderPage } from './tab-context'
+import { answerPasskeyPort, syncPasskeyScripts } from './passkeys'
+import { PASSKEY_PORT } from '../passkeys/messages'
 
 const missedResults = createMissedResultNotice(chrome.action, chrome.runtime.getManifest().action?.default_title ?? 'Sesame')
 const lastFill = createLastFillTracker(Date.now, missedResults.forget)
@@ -67,6 +69,8 @@ async function fillCardWhenEnabled() {
 const ensureContentScriptRegistered = createInlineRegistrationSync(async () => {
   const registration = await syncInlineContentScript({ permissions: chrome.permissions, scripting: chrome.scripting })
   if (registration.installed) void reconcileOpenTabs().catch(() => undefined)
+  const { passkeysEnabled } = await loadInlineSettings()
+  await syncPasskeyScripts(chrome.scripting, passkeysEnabled ? registration.origins : [])
   return registration
 })
 
@@ -108,6 +112,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   coordinator.cancelActive()
   const change = changes[INLINE_SETTINGS_KEY]
   void reconcileOpenTabs(pauseChangedOrigins(change.oldValue, change.newValue))
+  void ensureContentScriptRegistered(true)
 })
 chrome.runtime.onInstalled.addListener((details) => {
   void syncInlineAccess()
@@ -148,6 +153,10 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 })
 
 chrome.runtime.onConnect.addListener((port) => {
+  if (port.name === PASSKEY_PORT && port.sender?.id === chrome.runtime.id) {
+    answerPasskeyPort(chromeBrowser, port, loadInlineSettings)
+    return
+  }
   if (port.sender?.id !== chrome.runtime.id || port.sender?.url !== chrome.runtime.getURL('popup.html')) {
     try { port.disconnect() } catch { /* noop */ }
     return

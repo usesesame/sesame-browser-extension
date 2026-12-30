@@ -8,6 +8,7 @@ import {
   FILL_MATCH_PROTOCOL_VERSION,
   FILL_SITE_PROTOCOL_VERSION,
   LOCKED_AND_SIGNUP_PROTOCOL_VERSION,
+  PASSKEY_PROTOCOL_VERSION,
   PENDING_PASSWORD_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   TOTP_PROTOCOL_VERSION,
@@ -59,6 +60,7 @@ const CONTRACTS = [
   { directory: 'v7', protocolVersion: FILL_SITE_PROTOCOL_VERSION },
   { directory: 'v8', protocolVersion: PENDING_PASSWORD_PROTOCOL_VERSION },
   { directory: 'v9', protocolVersion: LOCKED_AND_SIGNUP_PROTOCOL_VERSION },
+  { directory: 'v11', protocolVersion: PASSKEY_PROTOCOL_VERSION },
 ]
 
 describe.each(CONTRACTS)('browser protocol vectors ($directory)', ({ directory, protocolVersion }) => {

@@ -1,0 +1,18 @@
+{
+  "contractTag": "browser-protocol-v11",
+  "sourceRepository": "usesesame/sesame-desktop",
+  "sourcePath": "src-tauri/contracts/browser/v11",
+  "implementationSourceCommit": "c8d6830c3239d5314f88d332368310f5eb80f3fd",
+  "vendoredAt": "2026-12-30",
+  "publication": {
+    "repository": "usesesame/sesame-desktop",
+    "trackingRef": "main",
+    "note": "The desktop repository is public, so the raw transport needs no token. SESAME_CONTRACT_TOKEN is only required if it is ever made private again."
+  },
+  "files": {
+    "contract.json": "fe6bf2297b66d825b4e282808a8faa2576485334075b1a730d1e3ea2c44e73e7",
+    "request.schema.json": "4b2813f0795799bd193170a182eab95552f658bd0abfd1b1c16840a2e55183e6",
+    "response.schema.json": "cdbe1a4ff0a66ffe7eac451ce1997620a18b0bd3ddacfb1483c54cff45a381eb",
+    "vectors.json": "df716bdfc61d79adf439fb2541ef11cebd979a3daaac8a87e691536a72bc4a44"
+  }
+}

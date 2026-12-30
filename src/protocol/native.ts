@@ -1,5 +1,6 @@
 // Wire protocol shared with the desktop host: byte-for-byte compatible, response schemas closed.
 import { isRecord } from '../shared/values'
+import { isPasskeyAnswer, isPasskeyRequest, type PasskeyAnswer, type PasskeyOperation, type PasskeyRequest } from './passkey'
 export const NATIVE_HOST = 'app.usesesame.browser'
 export const PROTOCOL_VERSION = 1
 export const CAPABILITIES_PROTOCOL_VERSION = 6
@@ -11,6 +12,7 @@ export const FILL_SITE_PROTOCOL_VERSION = 7
 export const PENDING_PASSWORD_PROTOCOL_VERSION = 8
 export const LOCKED_AND_SIGNUP_PROTOCOL_VERSION = 9
 export const PAIRED_PROTOCOL_VERSION = 10
+export const PASSKEY_PROTOCOL_VERSION = 11
 export const HANDLE_PATTERN = /^[A-Za-z0-9_-]{43}$/
 export const NATIVE_FILL_TIMEOUT_MS = 115_000
 export const NATIVE_PENDING_PASSWORD_TIMEOUT_MS = 115_000
@@ -54,6 +56,8 @@ export type NativeRequest =
   | { version: 8; type: 'change'; requestId: string; origin: string; style: PasswordStyle['style']; size: number }
   | { version: CreateProtocolVersion; type: 'create'; requestId: string; origin: string; style: PasswordStyle['style']; size: number }
   | { version: 8; type: 'pending'; requestId: string; origin: string; handle: string; action: PendingAction; username?: string }
+  | { version: 11; type: 'passkey-create'; requestId: string; origin: string; passkey: PasskeyRequest }
+  | { version: 11; type: 'passkey-use'; requestId: string; origin: string; passkey: PasskeyRequest }
 
 export type NativeResult =
   | { ok: true; protocolVersion: number; capabilities: DesktopCapabilities }
@@ -66,6 +70,7 @@ export type NativeResult =
   | { ok: true; changed: ChangedPasswords }
   | { ok: true; created: CreatedPassword }
   | { ok: true; pendingState: PendingState }
+  | { ok: true; passkey: PasskeyAnswer }
   | { ok: false; code: 'lookalike-domain'; lookalike: string }
   | { ok: false; code: string }
 
@@ -117,6 +122,7 @@ const GENERATE_REQUEST_KEYS = new Set(['version', 'type', 'requestId', 'origin',
 const PENDING_REQUEST_KEYS = new Set(['version', 'type', 'requestId', 'origin', 'handle', 'action'])
 const CHANGED_KEYS = new Set(['version', 'type', 'requestId', 'currentPassword', 'newPassword', 'handle', 'matchKind'])
 const CREATED_KEYS = new Set(['version', 'type', 'requestId', 'password', 'handle'])
+const PASSKEY_KEYS = new Set(['version', 'type', 'requestId', 'passkey'])
 const PENDING_STATE_KEYS = new Set(['version', 'type', 'requestId', 'state'])
 const PENDING_STATES: ReadonlySet<string> = new Set(['unconfirmed', 'confirmed', 'returned', 'unknown'])
 const UNAVAILABLE_CODES: Readonly<Record<string, string>> = Object.freeze({
@@ -181,6 +187,8 @@ function supportsRequestVersion(type: unknown, version: unknown): boolean {
     case 'create': return isCreateProtocolVersion(version)
     case 'change':
     case 'pending': return version === PENDING_PASSWORD_PROTOCOL_VERSION
+    case 'passkey-create':
+    case 'passkey-use': return version === PASSKEY_PROTOCOL_VERSION
     default: return false
   }
 }
@@ -235,6 +243,11 @@ export function isNativeRequest(value: unknown): value is NativeRequest {
       && (value.action === 'filled' || value.action === 'notFilled' || value.action === 'accepted')
       && (value.username === undefined
         || (value.action === 'accepted' && typeof value.username === 'string' && utf8Length(value.username) <= MAX_CREDENTIAL_FIELD))
+  }
+  if (value.type === 'passkey-create' || value.type === 'passkey-use') {
+    return hasExactKeys(value, new Set([...FILL_REQUEST_KEYS, 'passkey']))
+      && isWireOrigin(value.origin)
+      && isPasskeyRequest(value.passkey, value.type)
   }
   if (value.type === 'save') {
     const allowed = new Set(SAVE_REQUEST_KEYS)
@@ -314,6 +327,15 @@ export function safeNativeResponse(raw: unknown, request: NativeRequest): Native
     if (raw.type !== 'pending-state' || !hasExactKeys(raw, PENDING_STATE_KEYS)) return { ok: false, code: 'unsafe-response' }
     if (typeof raw.state !== 'string' || !PENDING_STATES.has(raw.state)) return { ok: false, code: 'invalid-response' }
     return { ok: true, pendingState: raw.state as PendingState }
+  }
+
+  if (request.type === 'passkey-create' || request.type === 'passkey-use') {
+    if (raw.type === 'passkey-unavailable') return decodeUnavailable(raw)
+    const expected = request.type === 'passkey-create' ? 'passkey-created' : 'passkey-used'
+    if (raw.type !== expected || !hasExactKeys(raw, PASSKEY_KEYS) || !isPasskeyAnswer(raw.passkey, request.type)) {
+      return { ok: false, code: 'unsafe-response' }
+    }
+    return { ok: true, passkey: raw.passkey }
   }
 
   if (request.type === 'capabilities') {
@@ -610,6 +632,17 @@ export function makePendingRequest(
   const trimmed = username?.trim()
   if (action === 'accepted' && trimmed && isSendableUsername(trimmed)) request.username = trimmed
   return request
+}
+
+export function makePasskeyRequest(
+  origin: string,
+  type: PasskeyOperation,
+  passkey: PasskeyRequest,
+): Extract<NativeRequest, { type: PasskeyOperation }> {
+  const normalizedOrigin = normalizeFillOrigin(origin)
+  if (!normalizedOrigin) throw new TypeError('passkey request requires a normalized web origin')
+  if (!isPasskeyRequest(passkey, type)) throw new TypeError('passkey request requires complete passkey details')
+  return { version: PASSKEY_PROTOCOL_VERSION, type, requestId: crypto.randomUUID(), origin: normalizedOrigin, passkey }
 }
 
 const UNSENDABLE_USERNAME_CHARACTER = /[\p{Cc}\p{Cf}\p{Cs}]/u
