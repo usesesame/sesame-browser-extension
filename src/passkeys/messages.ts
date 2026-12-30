@@ -25,6 +25,7 @@ export function readEvent<T>(event: Event): T | null {
   }
 }
 
-export function sendEvent(name: string, message: unknown): void {
-  document.dispatchEvent(new CustomEvent(name, { detail: JSON.stringify(message) }))
+export function sendEvent(name: string, message: unknown): { taken: boolean } {
+  const event = new CustomEvent(name, { detail: JSON.stringify(message), cancelable: true })
+  return { taken: !document.dispatchEvent(event) }
 }

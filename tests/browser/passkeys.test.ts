@@ -1,15 +1,17 @@
 import { pairTestHost } from './paired-host'
 import { findChromiumExecutable } from '../support/chromium-executable'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import http from 'node:http'
+import https from 'node:https'
+import { execFileSync } from 'node:child_process'
 import type { AddressInfo } from 'node:net'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { chromium, type BrowserContext, type Page, type Worker } from 'playwright-core'
 import vectors from '../../contracts/browser/v11/vectors.json'
 
-const extensionDir = resolve(import.meta.dirname, '..', '..', 'dist', 'integration')
+const builtExtension = resolve(import.meta.dirname, '..', '..', 'dist', 'integration')
 const answers = Object.fromEntries(['passkey created', 'passkey used'].map((name) => {
   const { type, passkey } = vectors.responseCases.find((testCase) => testCase.name === name)!.message
   return [name, { type, passkey: passkey! }]
@@ -89,11 +91,16 @@ beforeAll(async () => {
   })
   await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready))
   origin = `http://localhost:${(server.address() as AddressInfo).port}`
-  context = await chromium.launchPersistentContext(profile, {
+  const extensionDir = join(profile, 'extension')
+  cpSync(builtExtension, extensionDir, { recursive: true })
+  const manifest = JSON.parse(readFileSync(join(extensionDir, 'manifest.json'), 'utf8'))
+  manifest.host_permissions.push('https://harbor.example/*')
+  writeFileSync(join(extensionDir, 'manifest.json'), JSON.stringify(manifest))
+  context = await chromium.launchPersistentContext(join(profile, 'browser'), {
     executablePath: findChromiumExecutable(),
     headless: false,
-    args: ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage',
-      `--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`],
+    args: ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--no-proxy-server',
+      '--host-resolver-rules=MAP harbor.example 127.0.0.1', `--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`],
   })
   worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker')
   await desktopReplies({})
@@ -205,6 +212,8 @@ describe('passkeys on a page', () => {
   it.each([
     ['a key Sesame cannot make', { pubKeyCredParams: [{ type: 'public-key', alg: -257 }] }],
     ['a separate security key', { authenticatorSelection: { authenticatorAttachment: 'cross-platform' } }],
+    ['a security key the site prefers', { hints: ['security-key'] }],
+    ['storage Sesame does not have', { extensions: { largeBlob: { support: 'required' } } }],
   ])('leaves %s to the browser', async (_name, changes) => {
     await desktopReplies({ 'passkey-create': answers['passkey created'] })
     const result = await page.evaluate(async (wanted) => {
@@ -248,6 +257,75 @@ describe('passkeys on a page', () => {
     expect(await started).toBe('changed my mind')
     await expect.poll(async () => (await desktopSaw()).closed).toBe(closed + 1)
   })
+
+  it('leaves a second request to the browser while the first is open', async () => {
+    await desktopReplies({})
+    const first = page.evaluate(() => {
+      const target = globalThis as PasskeyPage
+      target.request = new AbortController()
+      return navigator.credentials.get({ publicKey: { challenge: new Uint8Array(32) }, signal: target.request.signal })
+        .catch(() => 'cancelled')
+    })
+    await expect.poll(async () => (await desktopSaw()).requests.length).toBe(1)
+    const second = await page.evaluate(async () =>
+      (await navigator.credentials.create((globalThis as PasskeyPage).creation()))!.id)
+    expect(second).not.toBe(created.credentialId)
+    expect((await desktopSaw()).requests).toHaveLength(1)
+    await page.evaluate(() => (globalThis as PasskeyPage).request!.abort())
+    expect(await first).toBe('cancelled')
+  })
+
+  it('leaves a page that rewrote itself to the browser', async () => {
+    const rewritten = await openPage()
+    try {
+      await desktopReplies({ 'passkey-create': answers['passkey created'] })
+      await rewritten.evaluate((script) => {
+        document.open()
+        document.write(`<!doctype html><button>Sign in</button><script>${script}</script>`)
+        document.close()
+      }, pageScript.replace('const challenge', 'var challenge'))
+      const id = await rewritten.evaluate(() => Promise.race([
+        navigator.credentials.create((globalThis as PasskeyPage).creation()).then((credential) => credential!.id),
+        new Promise((done) => setTimeout(() => done('no answer'), 5000)),
+      ]))
+      expect(id).not.toBe('no answer')
+      expect(id).not.toBe(created.credentialId)
+      expect((await desktopSaw()).requests).toHaveLength(0)
+    } finally {
+      await rewritten.close()
+    }
+  })
+
+  it('never answers a page whose certificate the browser does not trust', async () => {
+    const files = ['key.pem', 'cert.pem'].map((name) => join(profile, name))
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=harbor.example',
+      '-keyout', files[0], '-out', files[1]], { stdio: 'ignore' })
+    const [key, cert] = files.map((file) => readFileSync(file))
+    let served = false
+    const impostor = https.createServer({ key, cert }, (_request, response) => {
+      served = true
+      response.writeHead(200, { 'content-type': 'text/html' })
+      response.end(`<!doctype html><title>Impostor</title><script>${pageScript}</script>`)
+    })
+    await new Promise<void>((ready) => impostor.listen(0, '127.0.0.1', ready))
+    const opened = await context.newPage()
+    try {
+      await desktopReplies({ 'passkey-create': answers['passkey created'] })
+      await opened.goto(`https://harbor.example:${(impostor.address() as AddressInfo).port}`).catch(() => undefined)
+      await expect.poll(async () => {
+        await opened.keyboard.type('thisisunsafe')
+        return served
+      }, { interval: 300, timeout: 10_000 }).toBe(true)
+      await opened.waitForFunction(() => 'creation' in globalThis && !navigator.credentials.create.toString().includes('[native code]'))
+      const outcome = await opened.evaluate(() => navigator.credentials.create((globalThis as PasskeyPage).creation())
+        .then((credential) => credential!.id, (error) => error.message))
+      expect(outcome).toContain('certificate')
+      expect((await desktopSaw()).requests).toHaveLength(0)
+    } finally {
+      await opened.close()
+      impostor.close()
+    }
+  }, 20_000)
 
   it('is gone once passkeys are turned off, also on a page that is still open', async () => {
     await desktopReplies({ 'passkey-create': answers['passkey created'] })

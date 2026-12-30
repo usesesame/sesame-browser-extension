@@ -51,7 +51,9 @@ After a change or a sign-up the extension reports whether it filled the page. No
 
 The background worker takes the origin from the browser, never from the page. It refuses background tabs, frames and paused sites. The desktop checks that the passkey belongs to that origin, asks for approval and signs. The private key never reaches the extension.
 
-The browser handles the request itself, with the page's original options, when Sesame is closed, declines, has no passkey for the site or cannot make the kind of key the site wants. The same goes for passkeys offered in a username field. A page that cancels its request also closes the approval in the desktop.
+Browsers refuse passkeys on a page whose certificate they do not trust, even after someone continues past the warning. Before each request the relay calls `PublicKeyCredential.signalUnknownCredential` with an id that belongs to nobody. Chrome 132 and newer reject that call on such a page, and then nothing is sent to Sesame. Older versions do not have the call, so this check is missing there.
+
+The browser handles the request itself, with the page's original options, when Sesame is closed, declines, has no passkey for the site or cannot make the kind of key the site wants. The same goes for passkeys offered in a username field, for a site that asks for a security key, and for a second request while the first is still open. When Sesame is running but locked, it comes forward and the page waits up to 60 seconds for you to unlock it. A page that cancels its request also closes the approval in the desktop.
 
 ## Wire contract
 
