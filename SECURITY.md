@@ -138,4 +138,5 @@ Stated plainly so a report does not spend effort on a known position:
   browsing history, or run analytics.
 - **Use Sesame for passkeys** is off until you turn it on. While it is on, the
   extension replaces the page's passkey functions, so a page can tell that
-  Sesame is installed.
+  Sesame is installed. After you click on a page, it can also find out whether
+  Sesame has a passkey for that same site, before you approve anything.
