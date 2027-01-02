@@ -1,57 +1,115 @@
-# Sesame browser extension
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/hero-dark.png">
+    <img src="docs/hero-light.png" alt="The Sesame logo and the words Filled when you say so. Below them a sign-in page with the Sesame extension open">
+  </picture>
+</h1>
 
-This extension fills logins, cards, addresses and one-time codes on websites. It
-gets them from the
-[Sesame desktop app](https://github.com/usesesame/sesame-desktop), and you
-approve each fill there. The extension never stores your vault and never submits
-a form for you.
+<p align="center">
+  <b>Your passwords, on the page where you need them.</b><br>
+  This is the browser side of <a href="https://github.com/usesesame/sesame-desktop">Sesame</a>, the password manager that lives on your computer.<br>
+  The extension asks. You say yes. That's the whole trick.
+</p>
 
-Nobody independent has reviewed it yet.
+<p align="center">
+  <a href="https://chromewebstore.google.com/detail/sesame/aodkkjabifjcbppgccgjidcmaiamddla"><b>Add to your browser</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/usesesame/sesame-desktop">Desktop app</a>
+  &nbsp;·&nbsp;
+  <a href="https://usesesame.app">Website</a>
+</p>
+
+## Your passwords don't live in here
+
+The extension keeps none of them. They stay in the vault on your computer, and
+one comes over only when you approve it in Sesame. It never presses the sign-in
+button for you either. That click is yours.
+
+## What it helps with
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/approve-dark.png">
+        <img src="docs/approve-light.png" alt="Sesame on the computer asks whether to fill a login on github.com">
+      </picture>
+      <br><b>Signing in</b><br>
+      Choose <b>Fill login</b>. Sesame shows which website is asking, and you
+      decide.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/password-dark.png">
+        <img src="docs/password-light.png" alt="The extension offers to create a password on a sign-up page">
+      </picture>
+      <br><b>Signing up</b><br>
+      Get a strong new password in the form and in your vault at the same time.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/code-dark.png">
+        <img src="docs/code-light.png" alt="The extension offers to fill a one-time code">
+      </picture>
+      <br><b>Typing that six digit code</b><br>
+      No more reaching for your phone. Sesame fills the code too.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/card-dark.png">
+        <img src="docs/card-light.png" alt="The extension offers to fill a card on a payment form">
+      </picture>
+      <br><b>Paying and ordering</b><br>
+      Cards, names and addresses fill the same way. Your wallet can stay in the
+      other room.
+    </td>
+  </tr>
+</table>
 
 ## Install
 
-You need Sesame desktop 0.10.0 or later, and Chrome or Edge on Windows or Linux.
+You need Sesame desktop 0.10.0 or later on Windows or Linux.
 
-Install it from the
+Get the extension from the
 [Chrome Web Store](https://chromewebstore.google.com/detail/sesame/aodkkjabifjcbppgccgjidcmaiamddla).
-It works in Edge too, and the browser keeps it up to date.
+It works in Chrome and Edge, and the browser keeps it up to date. You can also
+[install it by hand](LOAD-UNPACKED.md). A Firefox version is an early experiment.
 
-On Linux, a browser from Snap or Flatpak can't reach Sesame. Use one from your
-system packages or from its maker.
+On Linux, use a browser from your system packages or from its maker. One from
+Snap or Flatpak can't reach Sesame.
 
-You can also [install it by hand](LOAD-UNPACKED.md). The Firefox version is an
-experiment and not supported yet.
+## Connect it once
 
-## Connect it to Sesame
+1. In Sesame, open **Settings**, **Browser** and choose **Pair**.
+2. In the extension options, choose **Pair with desktop**.
+3. Do both windows show the same code? Approve it in Sesame, then choose **Codes
+   match** in the extension. If the codes differ, cancel.
 
-1. Unlock Sesame on your computer.
-2. In Sesame, open Settings, then Browser, and choose **Pair**.
-3. In the extension options, choose **Pair with desktop**.
-4. Check that both windows show the same code. Approve in Sesame, then choose
-   **Codes match** in the extension. If the codes differ, cancel.
+Do this for each browser profile you use. If you change your vault key later,
+disconnect your browsers in Sesame and pair them again.
 
-Do this once for each browser profile. If you change your vault key later,
-disconnect every browser in Sesame and pair again.
+## Make it yours
 
-## Use it
-
-Open a sign-in page, click the Sesame button in the toolbar and choose
-**Fill login**. Then approve it in Sesame.
+Prefer the keyboard? These work on any page:
 
 | To fill | Windows and Linux | Mac |
 | --- | --- | --- |
 | Your login | `Alt+Shift+L` | `Command+Shift+L` |
 | Your name and address | `Alt+Shift+F` | `Command+Shift+I` |
 
-Two more things are off until you turn them on in the extension options:
+Two more things wait in the extension options. Both are off until you want them:
 
-- **Show Sesame on websites** puts a fill button beside login fields. It needs
-  access to all HTTPS sites, and you can pause it for any site.
-- **Use Sesame for passkeys** creates and uses passkeys. It needs the option
-  above. Reload pages that were already open. We have tried it in Chrome on
-  Linux, but not on Windows or in Firefox yet.
+- **Show Sesame on websites** puts a button right beside login fields. It needs
+  access to all HTTPS sites, and you can pause it on any site.
+- **Use Sesame for passkeys** lets you sign in without a password. Turn on the
+  option above first, then reload the pages you have open.
 
-## Build it
+<details>
+<summary><b>Build it yourself</b></summary>
+
+<br>
 
 You need Node.js 24.20.
 
@@ -60,16 +118,18 @@ npm ci
 npm run build:chrome
 ```
 
-Then open the extensions page in your browser, turn on Developer mode, choose
-**Load unpacked** and select `dist/chrome`.
+Open the extensions page in your browser, turn on Developer mode, choose **Load
+unpacked** and select `dist/chrome`.
 
-## Read more
+</details>
 
-- [Install by hand](LOAD-UNPACKED.md): use a downloaded or a local build.
-- [Design](DESIGN.md): how filling works and how the extension talks to Sesame.
-- [Security](SECURITY.md): how to report a problem.
-- [Contributing](CONTRIBUTING.md): how to test, change and release it.
+## Find your way
 
-## Licence
+| You want to | Go to |
+| --- | --- |
+| Install or update it by hand | [Install by hand](LOAD-UNPACKED.md) |
+| Know exactly how filling works | [Design](DESIGN.md) |
+| Report a security problem | [Security](SECURITY.md) |
+| Fix or improve something | [Contributing](CONTRIBUTING.md) |
 
 The extension is free software under the [AGPL 3.0 or later](LICENSE).
