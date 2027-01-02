@@ -1,104 +1,144 @@
-# Sesame browser extension
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/hero-dark.png">
+    <img src="docs/hero-light.png" alt="The Sesame logo and the words Filled when you say so. Below them the sign-in page of a library, with the button Fill with Sesame beside the email field">
+  </picture>
+</h1>
 
-This is the browser extension for the Sesame password manager. It fills logins,
-identities, cards and one-time codes on web pages, and every fill needs your
-approval in the Sesame desktop app. The extension never holds your vault and
-never submits a form for you.
+<p align="center">
+  <b>Your passwords, on the page where you need them.</b><br>
+  This is the browser side of <a href="https://github.com/usesesame/sesame-desktop">Sesame</a>, the password manager that lives on your computer.<br>
+  The extension asks. You say yes. That's the whole trick.
+</p>
 
-This build requires a desktop and browser that support pairing. Sesame
-desktop 0.4.1 or later recognizes the store copy, but recognition alone
-does not allow vault access. Use a matching build with protocol version 10
-and a browser with Ed25519 and X25519 support in Web Crypto.
+<p align="center">
+  <a href="https://chromewebstore.google.com/detail/sesame/aodkkjabifjcbppgccgjidcmaiamddla"><b>Add to your browser</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/usesesame/sesame-desktop">Desktop app</a>
+  &nbsp;·&nbsp;
+  <a href="https://usesesame.app">Website</a>
+</p>
 
-On Windows and Linux, use Chrome or Edge. On Linux, install the browser from your system
-packages or from its vendor, because a Snap or Flatpak browser cannot reach
-desktop apps. An experimental Firefox build comes from the
-same source, but it is not a supported release yet.
+## Your passwords don't live in here
+
+The extension keeps none of them. They stay in the vault on your computer, and
+one comes over only when you approve it in Sesame. It never presses the sign-in
+button for you either. That click is yours.
+
+## What it helps with
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/approve-dark.png">
+        <img src="docs/approve-light.png" alt="Sesame on the computer asks whether to fill a login on linden-library.example">
+      </picture>
+      <br><b>Signing in</b><br>
+      Choose <b>Fill login</b>. Sesame shows which website is asking, and you
+      decide.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/password-dark.png">
+        <img src="docs/password-light.png" alt="The extension offers to create a password on a sign-up page">
+      </picture>
+      <br><b>Signing up</b><br>
+      Get a strong new password in the form and in your vault at the same time.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/code-dark.png">
+        <img src="docs/code-light.png" alt="The extension offers to fill a one-time code">
+      </picture>
+      <br><b>Typing that six digit code</b><br>
+      No more reaching for your phone. Sesame fills the code too.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/card-dark.png">
+        <img src="docs/card-light.png" alt="The extension offers to fill a card on a payment form">
+      </picture>
+      <br><b>Paying and ordering</b><br>
+      Cards, names and addresses fill the same way. Your wallet can stay in the
+      other room.
+    </td>
+  </tr>
+</table>
 
 ## Install
 
-Use the [0.7.0 pre-release](https://github.com/usesesame/sesame-browser-extension/releases/tag/v0.7.0)
-with [Sesame desktop 0.10.0](https://github.com/usesesame/sesame-desktop/releases/tag/v0.10.0).
-If the [Chrome Web Store](https://chromewebstore.google.com/detail/sesame/aodkkjabifjcbppgccgjidcmaiamddla)
-lists 0.7.0, you can install it there for automatic updates.
+You need Sesame desktop 0.10.0 or later on Windows or Linux.
 
-For a manual install, download `sesame-extension-0.7.0-chromium.zip` from the
-release and unzip it into a folder you can keep. Open the extensions page in
-your browser, turn on Developer mode and choose Load unpacked. Select that folder.
+Get the extension from the
+[Chrome Web Store](https://chromewebstore.google.com/detail/sesame/aodkkjabifjcbppgccgjidcmaiamddla).
+It works in Chrome and Edge, and the browser keeps it up to date. Check that the
+store shows version 0.7.0 or later, because passkeys need it. If it doesn't yet, take
+the [0.7.0 release](https://github.com/usesesame/sesame-browser-extension/releases/tag/v0.7.0)
+and [install it by hand](LOAD-UNPACKED.md). A Firefox version is an early experiment.
 
-To update a manual install, close the browser, replace the files in the same
-folder and reopen the same profile. On the extensions page, choose **Reload**
-next to Sesame. Do this even if the new version number already appears.
+Use an up to date browser that was installed the normal way, because a portable one
+can't reach Sesame. On Linux, take it from your system packages or from its maker.
+One from Snap or Flatpak can't reach Sesame either.
 
-## Pair this browser
+## Connect it once
 
-Unlock your vault. In the desktop app, open Settings, choose Browser and
-then Pair browser. In extension Options, choose Pair with desktop.
-Check that all three groups of characters match in both windows. Approve on
-desktop and choose Codes match in the extension. Cancel if the codes differ.
+1. In Sesame, open **Settings**, **Browser** and choose **Pair**.
+2. In the extension options, choose **Pair with desktop**.
+3. Do both windows show the same code? Approve it in Sesame, then choose **Codes
+   match** in the extension. If the codes differ, cancel.
 
-Pair each profile separately. Disconnect every browser in desktop Browser
-settings removes access for every paired profile. After changing your vault
-key, disconnect them all and pair again.
+Do this for each browser profile you use. If you change your vault key later,
+disconnect your browsers in Sesame and pair them again. Disconnecting covers every
+profile at once.
 
-## Using it
+Is Sesame closed or locked when you need a login? The extension offers to open it.
+Unlock within a minute, and the fill goes on from there.
 
-Open the toolbar popup on a sign-in page and choose Fill login, or press
-`Alt+Shift+L` on Windows and Linux or `Command+Shift+L` on Mac. Press
-`Alt+Shift+F` or `Command+Shift+I` to fill your saved identity instead.
+## Make it yours
 
-If Sesame is closed, choose **Open Sesame and fill login**. If it is locked,
-choose **Unlock and fill login**. Unlock within a minute, then check the site
-in Sesame and approve the fill. You can let the popup close.
+Prefer the keyboard? These work on supported HTTPS pages:
 
-To see **Fill with Sesame** beside a login field, open extension Options and
-turn on **Show Sesame on websites**. Allow access to all HTTPS sites when
-the browser asks. You can pause it for a site in the toolbar popup or turn it
-off in Options. The toolbar and keyboard shortcuts work without this access.
+| To fill | Windows and Linux | Mac |
+| --- | --- | --- |
+| Your login | `Alt+Shift+L` | `Command+Shift+L` |
+| Your name and address | `Alt+Shift+F` | `Command+Shift+I` |
 
-To use passkeys, turn on **Show Sesame on websites** and then **Use Sesame for
-passkeys** in Options. Reload pages that were already open, and approve each
-passkey in the desktop app. We have tried passkeys in Chrome on Linux, but not
-on Windows or in Firefox yet.
+The toolbar button and these shortcuts don't need access to all your websites. Two
+more things wait in the extension options, and both are off until you want them:
 
-## Development
+- **Show Sesame on websites** puts a button right beside login fields. It needs
+  access to all HTTPS sites, and you can pause it on any site.
+- **Use Sesame for passkeys** lets you sign in without a password. Turn on the
+  option above first, then reload the pages you have open. It needs extension 0.7.0
+  or later. So far we have tried it in Chrome on Linux, and not on Windows.
 
-You need Node.js 24.20 and a Chromium for the browser tests.
+<details>
+<summary><b>Build it yourself</b></summary>
+
+<br>
+
+You need Node.js 24.20.
 
 ```sh
 npm ci
 npm run build:chrome
-npm run verify
 ```
 
-Load `dist/chrome` or `dist/edge` with Load unpacked to try your build.
-[LOAD-UNPACKED.md](LOAD-UNPACKED.md) explains why the source folder itself
-can't be loaded. `npm run verify` runs everything a pull request needs, including
-a real Chromium, and [CONTRIBUTING.md](CONTRIBUTING.md) lists what to run for
-each kind of change.
+Open the extensions page in your browser, turn on Developer mode, choose **Load
+unpacked** and select `dist/chrome`.
 
-## How it talks to the desktop app
+</details>
 
-The desktop app owns the native messaging protocol, and this repository keeps a
-pinned copy of each version under `contracts/browser/`. Version 1 covers
-identities, saving and the basic requests, version 2 covers cards, version 3
-and version 5 cover logins, version 4 covers one-time codes, version 6 adds the
-capability check, version 7 lets a login match anywhere on the same site
-when its rule allows that, version 8 lets the desktop create and keep new
-passwords for sign-up and password changes, and version 9 reports whether a
-running desktop is locked and lets a sign-up approval fill an email or username
-alongside the generated password. Version 10 authenticates and encrypts
-vault requests and replies. Version 11 creates and uses passkeys. Changing the wire format starts with a new
-contract in the desktop repository.
+## Find your way
 
-The native host that the browser starts ships with the desktop app, which
-registers it for each supported browser on every start.
-[DESIGN.md](DESIGN.md) covers the host, the fill flow and the security limits,
-and [SECURITY.md](SECURITY.md) says how to report a problem.
+| You want to | Go to |
+| --- | --- |
+| Install or update it by hand | [Install by hand](LOAD-UNPACKED.md) |
+| Know exactly how filling works | [Design](DESIGN.md) |
+| Report a security problem | [Security](SECURITY.md) |
+| Fix or improve something | [Contributing](CONTRIBUTING.md) |
 
-## Releases
-
-A version tag runs the release workflow. It builds the Chrome, Edge and Firefox
-packages, attests them and drafts a GitHub pre-release with the downloadable
-Chromium zip. [CONTRIBUTING.md](CONTRIBUTING.md#releasing-to-the-stores) has
-the steps.
+The extension is free software under the [AGPL 3.0 or later](LICENSE).
