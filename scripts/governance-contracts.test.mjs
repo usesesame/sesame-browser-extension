@@ -227,6 +227,8 @@ test('the documents state the first desktop release that trusts the store copy',
   assert.match(read('README.md'), /desktop 0\.10\.0 or later/, 'README.md does not name the desktop release this extension needs')
   for (const document of ['SECURITY.md', 'DESIGN.md']) {
     assert.match(read(document), /desktop (app of version |)0\.4\.1 or later/, `${document} does not say the extension needs desktop 0.4.1 or later`)
+  }
+  for (const document of ['README.md', 'SECURITY.md', 'DESIGN.md']) {
     assert.doesNotMatch(read(document), /desktop (app of version |)0\.3\.0 or later/, `${document} still names 0.3.0, which does not trust the Chrome Web Store copy`)
   }
 })

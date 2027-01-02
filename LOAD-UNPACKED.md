@@ -2,13 +2,17 @@
 
 Most people should install the extension from the
 [Chrome Web Store](https://chromewebstore.google.com/detail/sesame/aodkkjabifjcbppgccgjidcmaiamddla),
-because the browser then updates it. A copy you install by hand connects to
-Sesame in the same way, but you have to update it yourself.
+because the browser then updates it. Is the version in the store older than 0.7.0?
+Then install 0.7.0 by hand if you want to use passkeys. A copy you install by hand
+connects to Sesame in the same way, but you have to update it yourself.
 
 ## Install a release
 
-1. Download the file that ends in `chromium.zip` from the newest
-   [release](https://github.com/usesesame/sesame-browser-extension/releases).
+1. Download `sesame-extension-0.7.0-chromium.zip` from the
+   [0.7.0 release](https://github.com/usesesame/sesame-browser-extension/releases/tag/v0.7.0).
+   It works with Sesame desktop 0.10.0. Look at the
+   [list of releases](https://github.com/usesesame/sesame-browser-extension/releases)
+   for a newer one.
 2. Unzip it into a folder you can keep.
 3. Open the extensions page in your browser and turn on Developer mode.
 4. Choose **Load unpacked** and select that folder.

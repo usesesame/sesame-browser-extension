@@ -74,8 +74,10 @@ You need Sesame desktop 0.10.0 or later on Windows or Linux.
 
 Get the extension from the
 [Chrome Web Store](https://chromewebstore.google.com/detail/sesame/aodkkjabifjcbppgccgjidcmaiamddla).
-It works in Chrome and Edge, and the browser keeps it up to date. You can also
-[install it by hand](LOAD-UNPACKED.md). A Firefox version is an early experiment.
+It works in Chrome and Edge, and the browser keeps it up to date. Check that the
+store shows version 0.7.0 or later, because passkeys need it. If it doesn't yet, take
+the [0.7.0 release](https://github.com/usesesame/sesame-browser-extension/releases/tag/v0.7.0)
+and [install it by hand](LOAD-UNPACKED.md). A Firefox version is an early experiment.
 
 Use an up to date browser that was installed the normal way, because a portable one
 can't reach Sesame. On Linux, take it from your system packages or from its maker.
@@ -97,14 +99,15 @@ Unlock within a minute, and the fill goes on from there.
 
 ## Make it yours
 
-Prefer the keyboard? These work on any page:
+Prefer the keyboard? These work on supported HTTPS pages:
 
 | To fill | Windows and Linux | Mac |
 | --- | --- | --- |
 | Your login | `Alt+Shift+L` | `Command+Shift+L` |
 | Your name and address | `Alt+Shift+F` | `Command+Shift+I` |
 
-Two more things wait in the extension options. Both are off until you want them:
+The toolbar button and these shortcuts don't need access to all your websites. Two
+more things wait in the extension options, and both are off until you want them:
 
 - **Show Sesame on websites** puts a button right beside login fields. It needs
   access to all HTTPS sites, and you can pause it on any site.

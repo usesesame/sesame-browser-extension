@@ -67,14 +67,14 @@ If the initial challenge returns `offline`, a user action can start Sesame and w
 
 The desktop owns the contracts in `src-tauri/contracts/browser/`. The extension uses the copies in `contracts/browser/v1/` through `contracts/browser/v11/`. An inner version retry still requires the authenticated transport. Earlier desktop releases cannot handle vault requests from this build.
 
-| Contract | What it adds |
+| Contract | What it covers |
 | --- | --- |
-| Version 1 | Identities, saving and the basic requests |
+| Version 1 | Identities, saving, opening Sesame, and the first fill and capability requests |
 | Version 2 | Cards |
 | Version 3 | Logins |
 | Version 4 | One-time codes |
 | Version 5 | Logins, still used when a desktop does not know version 7 |
-| Version 6 | The capability check |
+| Version 6 | The capability check that is used when a desktop does not know version 9 |
 | Version 7 | Logins that match anywhere on the same site, when their rule allows it |
 | Version 8 | Passwords that the desktop creates and keeps for sign-up and password changes |
 | Version 9 | Whether a running desktop is locked, and an email or username with a created password |
