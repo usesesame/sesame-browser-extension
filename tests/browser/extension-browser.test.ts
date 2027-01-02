@@ -852,6 +852,41 @@ async function mockNativeHostInWorker(fillMatchKind: 'exact' | 'wwwAlias' | 'sit
   await pairTestHost(worker)
 }
 
+async function holdDesktopAnswers(): Promise<void> {
+  await worker.evaluate(() => {
+    const target = globalThis as typeof globalThis & { __sesameLetDesktopAnswer?: () => void; __sesameHeldRequests?: number }
+    const runtime = chrome.runtime as unknown as { connectNative: () => { postMessage: (frame: { body?: { type?: string } }) => void } }
+    const connect = runtime.connectNative
+    target.__sesameHeldRequests = 0
+    const answered = new Promise<void>((resolve) => { target.__sesameLetDesktopAnswer = resolve })
+    runtime.connectNative = () => {
+      const port = connect()
+      const post = port.postMessage
+      port.postMessage = (frame) => {
+        if (frame.body?.type !== 'sealed') return post(frame)
+        target.__sesameHeldRequests = (target.__sesameHeldRequests ?? 0) + 1
+        void answered.then(() => post(frame))
+      }
+      return port
+    }
+  })
+}
+
+async function letDesktopAnswer(): Promise<void> {
+  await worker.evaluate(() => (globalThis as typeof globalThis & { __sesameLetDesktopAnswer?: () => void }).__sesameLetDesktopAnswer?.())
+}
+
+function heldRequests(): Promise<number> {
+  return worker.evaluate(() => (globalThis as typeof globalThis & { __sesameHeldRequests?: number }).__sesameHeldRequests ?? 0)
+}
+
+function promptDisplayed(target: Page): Promise<boolean> {
+  return target.evaluate((selector) => {
+    const host = document.querySelector(selector)
+    return host !== null && getComputedStyle(host).display === 'block'
+  }, promptSelector)
+}
+
 async function installMissingNativeHost(): Promise<void> {
   await worker.evaluate(() => {
     const target = globalThis as typeof globalThis & { __sesameOriginalConnectNative?: unknown }
@@ -3912,6 +3947,45 @@ describe('extension browser suite', () => {
     expect(JSON.stringify(stored)).not.toContain(values.password)
     expect(Object.keys(stored).filter((key) => key !== 'inlineSettingsV1')).toEqual([])
     await current.close()
+  }, 30000)
+
+  it.each([
+    ['clicks after changing the length', async (current: Page) => {
+      await clickClosedShadowNode(current, 'SELECT')
+      await current.keyboard.press('Escape')
+      await expect.poll(() => closedShadowFocused(current, 'SELECT'), { timeout: 5000 }).toBe(true)
+      await waitForReleaseEnabled(current, 'Create password with Sesame')
+      await clickClosedShadowNode(current, 'BUTTON')
+    }],
+    ['uses the keyboard', async (current: Page) => {
+      await focusClosedShadowText(current, 'Create password with Sesame')
+      await waitForReleaseEnabled(current, 'Create password with Sesame')
+      await current.keyboard.press('Enter')
+    }],
+  ])('keeps the prompt open until the desktop answers when a person %s', async (_, create) => {
+    const current = await openFreshFixture('/registration')
+    await overrideWorkerTab(await findTabId(current.url()), current.url())
+    await mockNativeHostInWorker()
+    try {
+      await holdDesktopAnswers()
+      await current.evaluate(() => (document.getElementById('password') as HTMLInputElement).focus())
+      await waitForReleaseEnabled(current, 'Create password with Sesame')
+      await create(current)
+      await expect.poll(heldRequests, { timeout: 5000 }).toBe(1)
+      await current.waitForTimeout(400)
+      expect(await promptDisplayed(current)).toBe(true)
+
+      await letDesktopAnswer()
+      await expect.poll(
+        async () => current.evaluate(() => (document.getElementById('password') as HTMLInputElement).value),
+        { timeout: 5000 },
+      ).toBe('fictional-desktop-pass-1')
+      await current.waitForTimeout(400)
+      expect(await promptDisplayed(current)).toBe(true)
+    } finally {
+      await restoreWorkerMocks()
+      await current.close()
+    }
   }, 30000)
 
   it('creates a sign-up login in the desktop and confirms it after the worker restarts', async () => {
