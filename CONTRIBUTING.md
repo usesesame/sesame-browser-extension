@@ -1,140 +1,120 @@
 # Contributing to the Sesame browser extension
 
-This repository holds a single product: the Chrome and Edge extension with an
-experimental Firefox package. It carries
-its own version, lockfile, release cadence, and store review. The vault, the
-desktop app, and the native messaging host are not part of it.
+This is the extension for Chrome and Edge, with an experimental package for Firefox. It runs inside pages it doesn't control, so the rules here are
+stricter than in the rest of Sesame.
 
-## What lives elsewhere
+| I want to | Go to |
+| --- | --- |
+| Make my first change | [Set up](#set-up) |
+| Know what to run before review | [Before review](#before-review) |
+| Know what the code may never do | [Code rules](#code-rules) |
+| Change the messages with the desktop | [Changing the protocol](#changing-the-protocol) |
+| Try pairing and filling by hand | [Fill with the real desktop](#fill-with-the-real-desktop) |
+| Put a version in the stores | [Releasing to the stores](#releasing-to-the-stores) |
+
+> [!CAUTION]
+> **Never commit or attach anything real.** That means passwords, vaults, exports, PINs, recovery kits, backup codes, authenticator secrets and account tokens.
+> Tests use invented data only. A login must never reach a test log, a screenshot, an environment variable or a diagnostic.
+
+## Is this the right repository?
 
 | You want to change | Repository |
 | --- | --- |
-| Vault, unlock, crypto, backup, import | `usesesame/sesame-desktop` |
-| The native messaging host binary and its registration | `usesesame/sesame-desktop` |
-| The wire protocol between the extension and the host | `usesesame/sesame-desktop`, then re-vendor here |
-| Account API, admin portal, self-hosting | `usesesame/sesame-server` |
-| Marketing pages and public documentation | `usesesame/sesame-website` |
+| The vault, unlocking, encryption, backups or import | [sesame-desktop](https://github.com/usesesame/sesame-desktop) |
+| The helper that connects the browser to the desktop | [sesame-desktop](https://github.com/usesesame/sesame-desktop) |
+| The messages between the two | [sesame-desktop](https://github.com/usesesame/sesame-desktop) first, then [here](#changing-the-protocol) |
+| Accounts, administration or your own server | [sesame-server](https://github.com/usesesame/sesame-server) |
+| The website | [sesame-website](https://github.com/usesesame/sesame-website) |
 
-The desktop owns the protocol because it owns the host. This repository keeps
-tagged, digest-bound copies under `contracts/browser/v1/` through
-`contracts/browser/v11/`. Editing the TypeScript types without first landing a
-matching tagged contract is a bug rather than a protocol change.
+## Set up
 
-## Your first change
+You need Node.js 24.20 and a Chromium. You don't need the desktop app or a vault.
 
 ```bash
 npm ci
+npx playwright-core install chromium
 npm run ci
 ```
 
-`npm run ci` runs from a fresh clone that has no desktop app, no vault, and no
-native host installed. It needs Node.js 24.20 and a Chromium for the
-real-browser suite. Install one with `npx playwright-core install chromium`,
-and set `SESAME_BROWSER_TEST_EXECUTABLE` if it is not on a standard path. Use
-`npm run release:check` for a browser-free pass. If the gate fails before you
-have touched anything, the problem is your toolchain rather than your change.
+Is your Chromium somewhere unusual? Set `SESAME_BROWSER_TEST_EXECUTABLE` to it. Without a browser, `npm run release:check` runs the rest. If the checks fail
+before you changed anything, something is missing on your computer.
 
-Then read:
+Then read these:
 
-1. [DESIGN.md](DESIGN.md) for the permissions, the fill flow and the
-   protocol boundary.
-2. [SECURITY.md](SECURITY.md) for what counts as a vulnerability here.
-3. [LOAD-UNPACKED.md](LOAD-UNPACKED.md) for loading a local build.
-
-## Never include secrets
-
-Do not commit or attach real passwords, vaults, exports, PINs, recovery kits,
-backup codes, TOTP seeds, or account tokens. Tests, fixtures, and conformance
-vectors use fictional data only. A credential must never reach a test log, a
-screenshot, an environment variable, or a diagnostic.
-
-## Code rules
-
-Of all the Sesame surfaces, only this extension runs inside a page it does not
-control, so its lint rules are stricter than the rest of the product. The rules
-are in `eslint.config.js`, each with its reason next to it. In short:
-
-- Credentials live in the active call stack only. Nothing credential-shaped is
-  written to `chrome.storage`, a badge, a diagnostic, a console, or an error
-  message. `chrome.storage.local` holds inline-control preferences and nothing
-  else. `chrome.storage.session` holds only pending-change handles, which
-  release no secret. The eslint config's `no-restricted-globals` rule keeps page-origin storage
-  out of the extension for the same reason.
-- No markup parsing and no runtime code construction in a content script. Build
-  nodes.
-- Every fill binds one document, one tab, one window, and one normalized
-  origin, and rechecks all four before a write.
-- The extension never submits a form and never clicks through a login step.
+1. [DESIGN.md](DESIGN.md) for the permissions, how filling works and where the desktop takes over
+2. [SECURITY.md](SECURITY.md) for what counts as a security problem here
+3. [LOAD-UNPACKED.md](LOAD-UNPACKED.md) for loading your own build
 
 ## Before review
 
-Run `npm run verify` before you ask for review, because it runs `npm run ci` and then the dependency audit, which reads what the builds bundled, the same two steps the pull request check runs.
+Run `npm run verify` before you ask for review. It does the same as the check on the pull request: `npm run ci`, and then an audit of the libraries that
+end up in the builds.
 
 | You changed | Run |
 | --- | --- |
 | Anything | `npm run verify` |
 | `src/protocol/` or `contracts/` | `npm run verify` and `npm run compat:host` |
-| `manifests/` | `npm run verify` and load both unpacked builds |
+| `manifests/` | `npm run verify`, and load both unpacked builds |
 
 Name the exact commands in the pull request. "Tested" is not an answer.
 
+## Code rules
+
+`eslint.config.js` has all of them, each with its reason. The important ones:
+
+- **A login lives only while it is being filled.** Nothing like it goes into `chrome.storage`, a badge, a diagnostic, the console or an error.
+  `chrome.storage.local` holds only the settings for the button in the page. `chrome.storage.session` holds only handles for changes that wait, and those
+  reveal no secret. Storage of the page itself is off limits too.
+- **Build elements one by one in a page.** Never parse markup or build code while running.
+- **A fill belongs to one document, one tab, one window and one website.** Check all four again before you write.
+- **The person submits the form.** The extension never submits it, and never clicks through a sign-in step.
+
 ## Changing the protocol
 
-1. Land the wire change in the desktop repository with a new tagged contract
-   directory, for example `contracts/browser/v2/`.
-2. Copy that directory here, byte for byte, and record its source commit and
-   SHA-256 digests in `SOURCE.json`.
-3. Set the compatibility range deliberately. An extension in the store keeps
-   talking to hosts users have not updated yet, so the minimum supported host
-   version is a support commitment rather than a formality.
-4. Keep the old version's tests passing until the range no longer includes it.
+The desktop owns the protocol, because it owns the helper. This repository keeps exact copies, from `contracts/browser/v1/` to `contracts/browser/v11/`.
+Changing only the TypeScript types here is a bug.
 
-`npm run compat:host` downloads the desktop's published fixtures and fails when
-the vendored snapshot has drifted or the compatibility range no longer covers
-this extension.
+1. Change it in the desktop repository first, with a new tagged folder such as `contracts/browser/v2/`.
+2. Copy that folder here, byte for byte. Write its source commit and SHA-256 digests in `SOURCE.json`.
+3. Choose which versions still work together. People update the store extension and the desktop at different times, so the oldest version you allow is a
+   promise.
+4. Keep the tests of an old version passing for as long as it is allowed.
+
+`npm run compat:host` downloads what the desktop published. It fails when the copy here differs, or when this extension is outside the allowed versions.
+
+## Fill with the real desktop
+
+Use a throwaway vault and a desktop you can see. Set `SESAME_NATIVE_HOST_TEST=1` and `SESAME_MANUAL_NATIVE_FILL=1` for the test of the registered helper. It
+opens a fresh browser profile and waits for you.
+
+1. On the desktop, open **Settings**, **Browser** and choose **Pair**.
+2. In the browser, choose **Pair with desktop**.
+3. Compare the two codes. Approve on the desktop only if they match. If they differ, cancel and stop.
+4. In the browser, choose **Codes match**.
+5. The test saves and fills a made-up login. Approve only the requests for the local test site.
 
 ## Releasing to the stores
 
-The Chromium download includes the version in the background script filename.
-Chrome can show a new version while running the previous script when someone
-replaces an unpacked folder. Test an upgrade in the same profile before
-choosing Reload. Lock Sesame, request a fill, then unlock and check that the
-desktop asks for approval on the original site.
-
-1. Set the version in `package.json` and run `npm run version:sync` to update
-   the lockfile and all three browser manifests.
+1. Set the version in `package.json`, and run `npm run version:sync`. It updates the lockfile and all three manifests.
 2. Open a pull request. `npm run ci` must pass.
-3. Tag `v<version>` on `main`. The release workflow builds the Chrome, Edge,
-   and experimental Firefox packages, records their SHA-256 digests, generates
-   the dependency SBOM, and drafts a GitHub pre-release with the Chrome store
-   package, the Chromium download, the Firefox build and the SBOM.
-4. Verify the Chrome and Edge packages and the Chromium download by hand in a
-   clean profile before uploading or publishing the draft release. Unit tests and integration builds do not replace either store's
-   installation flow.
-5. Upload `sesame-extension-<version>-chrome.zip` to the Chrome Web Store
-   dashboard. The store refuses `sesame-extension-<version>-chromium.zip`,
-   because that copy carries the `key` that gives a side-loaded install its id.
-6. The native host pins the Chromium extension identity and the Firefox Gecko
-   id with no wildcards. Verify every packaged identity against that contract.
-7. After a listing is live, check the store's download against source with
-   `node scripts/check-store-zip.mjs --zip <downloaded zip> --browser chrome --revision v<released version>`.
-   The check rebuilds the package from the tag of the release that the store
-   serves, since the store can serve an earlier release than `HEAD`, and lists
-   every file that differs. The store re-signs its container, so the check compares
-   the files inside and the manifest.
+3. Tag `v<version>` on `main`. The release workflow builds the packages for Chrome, Edge and Firefox, notes their SHA-256 digests and the list of
+   libraries, and drafts a GitHub pre-release.
+4. **Try the Chrome and Edge packages and the Chromium download by hand** in a clean profile, before you upload or publish anything. No test replaces
+   installing it from the store.
+5. **Try an update too.** Replace an unpacked folder in the same profile, and test before you choose Reload, because Chrome can show the new version while the old
+   script still runs. Lock Sesame, ask for a fill, unlock, and check that the desktop asks about the right website.
+6. Check the identity of every package against the contract. The desktop accepts exactly one Chromium ID and one Firefox ID.
+7. Upload `sesame-extension-<version>-chrome.zip` to the Chrome Web Store. The store refuses the one that ends in `-chromium.zip`, because that one carries
+   the `key` for installing by hand.
+8. Once it is live, compare the store's download with the code:
 
-## Reporting a security issue
+   ```bash
+   node scripts/check-store-zip.mjs --zip <downloaded zip> --browser chrome --revision v<released version>
+   ```
 
-Do not open a public issue. Follow [SECURITY.md](SECURITY.md).
+   Use the version that the store serves, which can be older than `main`. It builds that version again and lists every file that differs. The store
+   signs the outer file again, so only the files inside and the manifest are compared.
 
-## Manual native fill
+## Found a security problem?
 
-Use a disposable vault and a visible desktop session for the registered host
-test with `SESAME_NATIVE_HOST_TEST=1` and `SESAME_MANUAL_NATIVE_FILL=1`.
-The test opens a fresh browser profile. In desktop Settings, choose Browser
-and then Pair browser. Click Pair with desktop in the browser. Compare the
-two codes and approve on desktop only if they match. Click Codes match in
-the browser to finish. If the codes differ, cancel and stop the test.
-
-The test waits for a connected profile before it saves and fills a fictional
-login. Approve only the expected requests for the local test site.
+Don't open a public issue. Follow [SECURITY.md](SECURITY.md).
