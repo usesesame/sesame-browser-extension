@@ -17,12 +17,12 @@ same source, but it is not a supported release yet.
 
 ## Install
 
-Use the [0.6.0 pre-release](https://github.com/usesesame/sesame-browser-extension/releases/tag/v0.6.0)
-with [Sesame desktop 0.9.1](https://github.com/usesesame/sesame-desktop/releases/tag/v0.9.1).
+Use the [0.7.0 pre-release](https://github.com/usesesame/sesame-browser-extension/releases/tag/v0.7.0)
+with [Sesame desktop 0.10.0](https://github.com/usesesame/sesame-desktop/releases/tag/v0.10.0).
 If the [Chrome Web Store](https://chromewebstore.google.com/detail/sesame/aodkkjabifjcbppgccgjidcmaiamddla)
-lists 0.6.0, you can install it there for automatic updates.
+lists 0.7.0, you can install it there for automatic updates.
 
-For a manual install, download `sesame-extension-0.6.0-chromium.zip` from the
+For a manual install, download `sesame-extension-0.7.0-chromium.zip` from the
 release and unzip it into a folder you can keep. Open the extensions page in
 your browser, turn on Developer mode and choose Load unpacked. Select that folder.
 
