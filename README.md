@@ -77,8 +77,9 @@ Get the extension from the
 It works in Chrome and Edge, and the browser keeps it up to date. You can also
 [install it by hand](LOAD-UNPACKED.md). A Firefox version is an early experiment.
 
-On Linux, use a browser from your system packages or from its maker. One from
-Snap or Flatpak can't reach Sesame.
+Use an up to date browser that was installed the normal way, because a portable one
+can't reach Sesame. On Linux, take it from your system packages or from its maker.
+One from Snap or Flatpak can't reach Sesame either.
 
 ## Connect it once
 
@@ -88,7 +89,11 @@ Snap or Flatpak can't reach Sesame.
    match** in the extension. If the codes differ, cancel.
 
 Do this for each browser profile you use. If you change your vault key later,
-disconnect your browsers in Sesame and pair them again.
+disconnect your browsers in Sesame and pair them again. Disconnecting covers every
+profile at once.
+
+Is Sesame closed or locked when you need a login? The extension offers to open it.
+Unlock within a minute, and the fill goes on from there.
 
 ## Make it yours
 
@@ -104,7 +109,8 @@ Two more things wait in the extension options. Both are off until you want them:
 - **Show Sesame on websites** puts a button right beside login fields. It needs
   access to all HTTPS sites, and you can pause it on any site.
 - **Use Sesame for passkeys** lets you sign in without a password. Turn on the
-  option above first, then reload the pages you have open.
+  option above first, then reload the pages you have open. It needs extension 0.7.0
+  or later. So far we have tried it in Chrome on Linux, and not on Windows.
 
 <details>
 <summary><b>Build it yourself</b></summary>
