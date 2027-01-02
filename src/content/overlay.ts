@@ -62,7 +62,7 @@ const PROMPT_RULES = `
           border:1px solid transparent;padding:5px;font-family:system-ui,sans-serif;font-size:var(--type-3);line-height:1.2;
           background:var(--surface);color:var(--text);border-radius:15px;box-shadow:var(--shadow-pop)}
         .card:has(.status:not(:empty)){max-width:calc(100vw - 32px)}
-        .mark{display:block;width:28px;height:28px;flex:none;margin:0 1px;border-radius:28%;background:${LOGO_GOLD}}
+        .mark{display:block;width:28px;height:28px;flex:none;margin:0 1px;border-radius:28%;background:${LOGO_GOLD};will-change:transform}
         .mark svg{display:block;width:100%;height:100%}
         button,select{font:inherit;box-sizing:border-box;min-height:32px;margin:0;border:1px solid transparent;border-radius:9px;padding:0 11px 1px;
           background-color:var(--soft);color:var(--text);cursor:pointer;font-weight:var(--weight-bold);white-space:nowrap;
