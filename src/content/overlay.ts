@@ -1,5 +1,4 @@
 // Closed shadow root; never reads field values or submits.
-import { KEYHOLE, LOGO_GOLD } from '../shared/keyhole'
 import { documentMethod, documentProperty } from '../shared/dom'
 import { clearLoginTarget, isFillFocus, isLoginTarget } from './field-writer'
 import { overlayPlacement } from './overlay-placement'
@@ -62,8 +61,8 @@ const PROMPT_RULES = `
           border:1px solid transparent;padding:5px;font-family:system-ui,sans-serif;font-size:var(--type-3);line-height:1.2;
           background:var(--surface);color:var(--text);border-radius:15px;box-shadow:var(--shadow-pop)}
         .card:has(.status:not(:empty)){max-width:calc(100vw - 32px)}
-        .mark{display:block;width:28px;height:28px;flex:none;margin:0 1px;border-radius:28%;background:${LOGO_GOLD};will-change:transform}
-        .mark svg{display:block;width:100%;height:100%}
+        .mark{display:inline-grid;place-items:center;width:30px;height:32px;flex:0 0 30px;color:var(--accent-link)}
+        .mark svg{display:block;width:32px;height:32px}
         button,select{font:inherit;box-sizing:border-box;min-height:32px;margin:0;border:1px solid transparent;border-radius:9px;padding:0 11px 1px;
           background-color:var(--soft);color:var(--text);cursor:pointer;font-weight:var(--weight-bold);white-space:nowrap;
           transition:background-color var(--t-fast) ease,color var(--t-fast) ease,transform var(--t-mid) var(--ease-out)}
@@ -285,13 +284,11 @@ export function attachInlineButton(options: OverlayOptions): () => void {
     mark.setAttribute('aria-hidden', 'true')
     const svgNamespace = 'http://www.w3.org/2000/svg'
     const icon = documentMethod('createElementNS')(svgNamespace, 'svg')
-    icon.setAttribute('viewBox', '42 42 428 428')
-    for (const [ink, outline] of KEYHOLE) {
-      const part = documentMethod('createElementNS')(svgNamespace, 'path')
-      part.setAttribute('d', outline)
-      part.setAttribute('fill', ink)
-      icon.append(part)
-    }
+    icon.setAttribute('viewBox', '0 0 512 512')
+    const keyhole = documentMethod('createElementNS')(svgNamespace, 'path')
+    keyhole.setAttribute('d', 'M256 119C302 119 339 156 339 202C339 233 322 260 296 274L327 367C330 378 323 387 312 387H200C189 387 182 378 185 367L216 274C190 260 173 233 173 202C173 156 210 119 256 119Z')
+    keyhole.setAttribute('fill', 'currentColor')
+    icon.append(keyhole)
     mark.append(icon)
 
     const fill = createElement('button')

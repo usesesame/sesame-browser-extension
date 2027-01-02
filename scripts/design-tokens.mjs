@@ -19,6 +19,7 @@ const OVERLAY_TOKENS = [
   'text-2',
   'text-muted',
   'control-active',
+  'accent-link',
   'soft',
   'soft-hover',
   'soft-press',
