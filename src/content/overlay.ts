@@ -800,7 +800,7 @@ export function attachInlineButton(options: OverlayOptions): () => void {
 
   function onFocusOut() {
     setTimeout(() => {
-      if (!host || documentProperty('activeElement') === host) return
+      if (!host || filling || documentProperty('activeElement') === host) return
       const active = focusedInput()
       if (!active || !findSafeAnchor(active)) hideOverlay()
     }, 150)
