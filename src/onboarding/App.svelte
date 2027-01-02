@@ -237,7 +237,6 @@
   .step-4 { --out: 15.75rem; background: var(--step-4); animation-delay: .12s; }
 
   .key { display: grid; place-items: center; }
-  .key :global(.mark) { border-radius: var(--radius-pill); }
   .intro { margin-top: 1.25rem; text-align: center; }
   h1 { font-size: 2.125rem; line-height: 1.14; }
   .intro p { max-width: 24rem; margin: .625rem auto 0; color: var(--text-2); text-wrap: balance; }
