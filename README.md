@@ -17,12 +17,12 @@ same source, but it is not a supported release yet.
 
 ## Install
 
-Use the [0.6.0 pre-release](https://github.com/usesesame/sesame-browser-extension/releases/tag/v0.6.0)
-with [Sesame desktop 0.9.1](https://github.com/usesesame/sesame-desktop/releases/tag/v0.9.1).
+Use the [0.7.0 pre-release](https://github.com/usesesame/sesame-browser-extension/releases/tag/v0.7.0)
+with [Sesame desktop 0.10.0](https://github.com/usesesame/sesame-desktop/releases/tag/v0.10.0).
 If the [Chrome Web Store](https://chromewebstore.google.com/detail/sesame/aodkkjabifjcbppgccgjidcmaiamddla)
-lists 0.6.0, you can install it there for automatic updates.
+lists 0.7.0, you can install it there for automatic updates.
 
-For a manual install, download `sesame-extension-0.6.0-chromium.zip` from the
+For a manual install, download `sesame-extension-0.7.0-chromium.zip` from the
 release and unzip it into a folder you can keep. Open the extensions page in
 your browser, turn on Developer mode and choose Load unpacked. Select that folder.
 
@@ -33,7 +33,7 @@ next to Sesame. Do this even if the new version number already appears.
 ## Pair this browser
 
 Unlock your vault. In the desktop app, open Settings, choose Browser and
-then Pair. In extension Options, choose Pair with desktop.
+then Pair browser. In extension Options, choose Pair with desktop.
 Check that all three groups of characters match in both windows. Approve on
 desktop and choose Codes match in the extension. Cancel if the codes differ.
 
@@ -55,6 +55,11 @@ To see **Fill with Sesame** beside a login field, open extension Options and
 turn on **Show Sesame on websites**. Allow access to all HTTPS sites when
 the browser asks. You can pause it for a site in the toolbar popup or turn it
 off in Options. The toolbar and keyboard shortcuts work without this access.
+
+To use passkeys, turn on **Show Sesame on websites** and then **Use Sesame for
+passkeys** in Options. Reload pages that were already open, and approve each
+passkey in the desktop app. We have tried passkeys in Chrome on Linux, but not
+on Windows or in Firefox yet.
 
 ## Development
 
