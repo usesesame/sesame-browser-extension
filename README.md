@@ -1,7 +1,7 @@
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/hero-dark.png">
-    <img src="docs/hero-light.png" alt="The Sesame logo and the words Filled when you say so. Below them a sign-in page with the Sesame extension open">
+    <img src="docs/hero-light.png" alt="The Sesame logo and the words Filled when you say so. Below them the sign-in page of a library, with the button Fill with Sesame beside the email field">
   </picture>
 </h1>
 
@@ -32,7 +32,7 @@ button for you either. That click is yours.
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/approve-dark.png">
-        <img src="docs/approve-light.png" alt="Sesame on the computer asks whether to fill a login on github.com">
+        <img src="docs/approve-light.png" alt="Sesame on the computer asks whether to fill a login on linden-library.example">
       </picture>
       <br><b>Signing in</b><br>
       Choose <b>Fill login</b>. Sesame shows which website is asking, and you
