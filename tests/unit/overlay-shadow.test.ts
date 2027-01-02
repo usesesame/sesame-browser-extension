@@ -80,7 +80,7 @@ describe('the inline control follows open shadow roots', () => {
       password.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }))
       const mark = roots.find(root => root.querySelector('.mark'))?.querySelector('.mark')
       expect(mark?.getAttribute('aria-hidden')).toBe('true')
-      expect(mark?.querySelectorAll('svg path')).toHaveLength(1)
+      expect(Array.from(mark?.querySelectorAll('svg path') ?? [], part => part.getAttribute('fill'))).toEqual(['#23372A', '#395642', '#2E4735'])
       expect(mark?.querySelector('img, image, use, [href], [src]')).toBeNull()
       expect(promptShown(overlayHost())).toBe(true)
       password.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }))

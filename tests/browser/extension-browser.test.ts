@@ -3097,11 +3097,13 @@ describe('extension browser suite', () => {
     }
   })
 
-  it.each(['popup', 'options', 'onboarding'])('keeps the logo still when the %s page opens', async (page) => {
+  it.each(['popup', 'options', 'onboarding'])('shows the shaded logo and keeps it still when the %s page opens', async (page) => {
     const opened = await context.newPage()
     try {
       await opened.goto(`chrome-extension://${new URL(worker.url()).host}/${page}.html`)
       await opened.locator('.mark').first().waitFor()
+      expect(await opened.locator('.mark').first().evaluate((mark) => getComputedStyle(mark).backgroundImage)).toContain('linear-gradient')
+      expect(await opened.locator('.mark path').evaluateAll((parts) => new Set(parts.map((part) => getComputedStyle(part).fill)).size)).toBe(3)
       expect(await opened.locator('.mark').first().evaluate((mark) => mark.getAnimations({ subtree: true }).length)).toBe(0)
     } finally {
       await opened.close()

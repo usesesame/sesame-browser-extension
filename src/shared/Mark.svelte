@@ -1,12 +1,18 @@
 <script lang="ts">
+  import { KEYHOLE } from './keyhole'
+
   export let size = 32
 </script>
 
 <span class="mark" style:--size="{size}px" aria-hidden="true">
-  <svg viewBox="0 0 512 512"><path d="M256 119C302 119 339 156 339 202C339 233 322 260 296 274L327 367C330 378 323 387 312 387H200C189 387 182 378 185 367L216 274C190 260 173 233 173 202C173 156 210 119 256 119Z" fill="currentColor" /></svg>
+  <svg viewBox="42 42 428 428">
+    <rect class="rim" x="52.5" y="52.5" width="407" height="407" rx="109.5" />
+    {#each KEYHOLE as [ink, outline] (ink)}<path fill={ink} d={outline} />{/each}
+  </svg>
 </span>
 
 <style>
-  .mark { --size: 2rem; display: grid; width: var(--size); height: var(--size); flex: none; place-items: center; border-radius: 27%; color: var(--gold-ink); background: var(--gold); }
-  svg { width: 100%; height: 100%; }
+  .mark { --size: 2rem; display: block; width: var(--size); height: var(--size); flex: none; border-radius: 28%; background: linear-gradient(#f2ce6c, #e2b03c); }
+  svg { display: block; width: 100%; height: 100%; }
+  .rim { fill: none; stroke: #f8e2a0; stroke-opacity: .38; stroke-width: 5; }
 </style>
