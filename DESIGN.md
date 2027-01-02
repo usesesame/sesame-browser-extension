@@ -65,7 +65,22 @@ For every vault operation the desktop proves knowledge of the pairing secret usi
 
 If the initial challenge returns `offline`, a user action can start Sesame and wait up to 20 seconds for it to open. If Sesame refuses the challenge, the extension checks the public lock status without sending the site. If the vault is already unlocked when that status arrives, the extension makes one fresh challenge. A second refusal stops the request. Only a locked response lets a profile with saved keys offer unlock and fill. A click asks Sesame to come forward. If Sesame is already locked and declines a repeat foreground request, the worker still waits up to 60 seconds for unlock. A failed launch when Sesame is offline stops the request. The worker must confirm the pairing again before it sends the vault request. Unlocking alone never approves a fill.
 
-The desktop owns the contracts in `src-tauri/contracts/browser/`. The extension uses the copies in `contracts/browser/v1/` through `contracts/browser/v11/`. Version 10 wraps the existing operation-specific messages. Version 11 adds passkeys. An inner version retry still requires the authenticated transport. Earlier desktop releases cannot handle vault requests from this build.
+The desktop owns the contracts in `src-tauri/contracts/browser/`. The extension uses the copies in `contracts/browser/v1/` through `contracts/browser/v11/`. An inner version retry still requires the authenticated transport. Earlier desktop releases cannot handle vault requests from this build.
+
+| Contract | What it adds |
+| --- | --- |
+| Version 1 | Identities, saving and the basic requests |
+| Version 2 | Cards |
+| Version 3 | Logins |
+| Version 4 | One-time codes |
+| Version 5 | Logins, still used when a desktop does not know version 7 |
+| Version 6 | The capability check |
+| Version 7 | Logins that match anywhere on the same site, when their rule allows it |
+| Version 8 | Passwords that the desktop creates and keeps for sign-up and password changes |
+| Version 9 | Whether a running desktop is locked, and an email or username with a created password |
+| Version 10 | Pairing, with authenticated and encrypted vault requests and replies around the earlier messages |
+| Version 11 | Creating and using passkeys |
+
 
 - Capability request: `{version, type: "capabilities", requestId}` at version 9 with fallback to version 6.
 - Capability response: `{version, type: "capabilities", requestId, installed, desktopAvailable}` at version 6, plus optional boolean `locked` at version 9 when `desktopAvailable` is `true`.

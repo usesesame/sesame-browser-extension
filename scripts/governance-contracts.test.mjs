@@ -187,17 +187,19 @@ test('every document that lists the browser contracts reaches the highest vendor
     assert.ok(named.length > 0, `${document} does not name a vendored contract directory`)
     assert.equal(Math.max(...named), highest, `${document} names contracts up to v${Math.max(...named)} but contracts/browser holds v${highest}`)
   }
-  const readme = read('README.md')
+  const design = read('DESIGN.md')
   for (let version = 1; version <= highest; version += 1) {
-    assert.match(readme, new RegExp(`[Vv]ersion ${version}\\b`), `README.md does not describe contract version ${version}`)
+    assert.match(design, new RegExp(`^\\| Version ${version} \\| \\S`, 'm'), `DESIGN.md does not describe contract version ${version}`)
   }
 })
 
 test('manual updates reload Sesame in the paired profile', () => {
   const install = read('README.md').split('## Install\n')[1].split('\n## ')[0].replace(/\s+/g, ' ')
-  assert.match(install, /Chrome Web Store.*for automatic updates/)
-  assert.match(install, /close the browser.*same folder.*same (?:browser )?profile/)
-  assert.match(install.replaceAll('**', ''), /On the extensions page, choose Reload next to Sesame\./)
+  assert.match(install, /Chrome Web Store.*keeps it up to date/)
+  assert.match(install, /\[install it by hand\]\(LOAD-UNPACKED\.md\)/)
+  const update = read('LOAD-UNPACKED.md').split('## Update it\n')[1].split('\n## ')[0].replace(/\s+/g, ' ')
+  assert.match(update, /Close the browser.*same folder.*same profile/)
+  assert.match(update.replaceAll('**', ''), /On the extensions page, choose Reload next to Sesame\./)
 })
 
 test('the documents agree with the README on the supported platforms', () => {
@@ -222,7 +224,8 @@ test('the documents describe the Firefox package that the manifests build', () =
 })
 
 test('the documents state the first desktop release that trusts the store copy', () => {
-  for (const document of ['README.md', 'SECURITY.md', 'DESIGN.md']) {
+  assert.match(read('README.md'), /desktop 0\.10\.0 or later/, 'README.md does not name the desktop release this extension needs')
+  for (const document of ['SECURITY.md', 'DESIGN.md']) {
     assert.match(read(document), /desktop (app of version |)0\.4\.1 or later/, `${document} does not say the extension needs desktop 0.4.1 or later`)
     assert.doesNotMatch(read(document), /desktop (app of version |)0\.3\.0 or later/, `${document} still names 0.3.0, which does not trust the Chrome Web Store copy`)
   }
