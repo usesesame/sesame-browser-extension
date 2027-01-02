@@ -33,7 +33,7 @@ next to Sesame. Do this even if the new version number already appears.
 ## Pair this browser
 
 Unlock your vault. In the desktop app, open Settings, choose Browser and
-then Pair. In extension Options, choose Pair with desktop.
+then Pair browser. In extension Options, choose Pair with desktop.
 Check that all three groups of characters match in both windows. Approve on
 desktop and choose Codes match in the extension. Cancel if the codes differ.
 
@@ -55,6 +55,11 @@ To see **Fill with Sesame** beside a login field, open extension Options and
 turn on **Show Sesame on websites**. Allow access to all HTTPS sites when
 the browser asks. You can pause it for a site in the toolbar popup or turn it
 off in Options. The toolbar and keyboard shortcuts work without this access.
+
+To use passkeys, turn on **Show Sesame on websites** and then **Use Sesame for
+passkeys** in Options. Reload pages that were already open, and approve each
+passkey in the desktop app. We have tried passkeys in Chrome on Linux, but not
+on Windows or in Firefox yet.
 
 ## Development
 
